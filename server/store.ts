@@ -1,9 +1,14 @@
 import postgres from 'postgres'
 import type { Config, Entry } from '../src/domain.js'
-import { defaults } from '../src/defaults.js'
+import { academicFields, defaults } from '../src/defaults.js'
 import { poolerTls } from './supabase.js'
 
-export type State = { config: Config; revision: number; counts: Record<string, number> }
+export type State = {
+  config: Config
+  revision: number
+  counts: Record<string, number>
+  formVersion?: number
+}
 export interface Store {
   read(): Promise<State>
   page(before: string): Promise<Entry[]>
@@ -15,7 +20,29 @@ export interface Store {
   ): Promise<void>
 }
 export const pageSize = 100
-export const fresh = (): State => ({ config: defaults, revision: 1, counts: {} })
+export const fresh = (): State => ({ config: defaults, revision: 1, counts: {}, formVersion: 1 })
+// Apply these fields once so future edits through Sports & rules remain authoritative.
+export function upgradeForms(state: State) {
+  const renamed = updateCarnivalBrand(state)
+  if (state.formVersion) return renamed
+  for (const sport of state.config.sports) {
+    for (const field of academicFields()) {
+      if (field.id === 'year') continue
+      const existing = sport.fields.find(
+        (f) => f.id === field.id || f.label.toLowerCase() === field.label.toLowerCase(),
+      )
+      if (existing) {
+        // Keep the ID in case a roster rule refers to this question.
+        Object.assign(existing, { ...field, id: existing.id })
+      } else {
+        sport.fields.push(field)
+      }
+    }
+  }
+  state.formVersion = 1
+  if (!renamed) state.revision++
+  return true
+}
 // Change only the original seeded labels. A customized title or date belongs to the organizer.
 export function updateCarnivalBrand(state: State) {
   const config = state.config
@@ -48,8 +75,8 @@ export function database(url: string): Store {
           and relname in ('settings', 'registrations') and relkind = 'r'`
       if (existing.tables === 2 && existing.secured) {
         const [row] = await sql`select data from sports_week.settings where id=1
-          and (data#>>'{config,event}'='Kaushalya' or data#>>'{config,title}'='Sports Week 2026') for update`
-        if (row && updateCarnivalBrand(row.data))
+          and (data->>'formVersion' is null or data#>>'{config,event}'='Kaushalya' or data#>>'{config,title}'='Sports Week 2026') for update`
+        if (row && upgradeForms(row.data))
           await sql`update sports_week.settings set data=${JSON.stringify(row.data)}::text::jsonb where id=1`
         return
       }

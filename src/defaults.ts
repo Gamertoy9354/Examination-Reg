@@ -1,4 +1,38 @@
-import type { Config, Sport } from './domain.js'
+import type { Config, Field, Sport } from './domain.js'
+
+export const departments = [
+  'Mechanical Engineering',
+  'Electrical Engineering',
+  'Civil Engineering',
+  'Chemical Engineering',
+  'Computer Science and Engineering',
+  'Information Technology',
+  'Production Technology',
+  'Software Development',
+  'Animation and VFX',
+  'Solar and Renewable Engineering',
+  'Building and Construction Technology',
+  'M.Sc. IT',
+  'IMBA/MBA',
+  'Pharmacy',
+]
+
+export function academicFields(): Field[] {
+  const dropdown = (id: string, label: string, options: string): Field => ({
+    id,
+    label,
+    kind: 'choice',
+    scope: 'member',
+    required: true,
+    options,
+  })
+  return [
+    dropdown('branch', 'Department', departments.join(', ')),
+    dropdown('year', 'Year', '1st, 2nd, 3rd, 4th, 5th, Other'),
+    dropdown('class', 'Class', '23, 24, 25, 26'),
+    dropdown('section', 'Division', 'A, B, C, NA'),
+  ]
+}
 export const artwork = [
   'Cricket',
   'Volleyball',
@@ -53,22 +87,7 @@ export function makeSport(id: string, art = 13, n = 1, r = 0): Sport {
         scope: 'entry',
         options: '',
       },
-      {
-        id: 'branch',
-        label: 'Department',
-        kind: 'text',
-        required: true,
-        scope: 'member',
-        options: '',
-      },
-      {
-        id: 'year',
-        label: 'Year',
-        kind: 'choice',
-        required: true,
-        scope: 'member',
-        options: '1st, 2nd, 3rd, 4th, 5th, Other',
-      },
+      ...academicFields(),
     ],
     rules: [],
   }

@@ -26,7 +26,7 @@ function table(
 ): Content {
   const pad = dense ? 3 : 6
   return {
-    fontSize: dense ? 9.5 : 10,
+    fontSize: dense ? 9 : 10,
     table: {
       headerRows: 1,
       dontBreakRows: !rows.some((row) =>
@@ -42,8 +42,8 @@ function table(
       hLineWidth: () => 0,
       vLineWidth: () => 0,
       fillColor: (i) => (i % 2 ? '#F0F5F1' : '#FAFBF9'),
-      paddingLeft: () => 6,
-      paddingRight: () => 6,
+      paddingLeft: () => (dense ? 3.5 : 6),
+      paddingRight: () => (dense ? 3.5 : 6),
       paddingTop: () => pad,
       paddingBottom: () => pad,
     },
@@ -60,10 +60,16 @@ function sheet(e: Entry, receipt: boolean): Content[] {
       .join('     /     ')
   const solo = e.players.length === 1 && !e.leader && !e.reserves.length
   const people = [...(e.leader ? [e.leader] : []), ...roster(e)]
+  // Use the field labels saved at submission, including for pre-upgrade rosters.
+  const columns = [
+    { id: 'branch', label: 'Department', width: '*' as const },
+    { id: 'year', label: 'Year', width: 29 },
+    { id: 'class', label: 'Class', width: 27 },
+    { id: 'section', label: 'Division', width: 37 },
+  ].filter((col) => e.labels[col.id] === col.label && people.some((p) => col.id in p.extra))
   const standard =
-    e.labels.branch === 'Department' &&
-    e.labels.year === 'Year' &&
-    people.every((p) => Object.keys(p.extra).every((k) => k === 'branch' || k === 'year'))
+    columns.length > 0 &&
+    people.every((p) => Object.keys(p.extra).every((k) => columns.some((col) => col.id === k)))
   const rows: TableCell[][] = people.map((p, i) => {
     const ix = i - (e.leader ? 1 : 0)
     const role = solo
@@ -78,7 +84,7 @@ function sheet(e: Entry, receipt: boolean): Content[] {
       { text: short(p.name), bold: true },
       short(p.id),
       ...(standard
-        ? [short(p.extra.branch || '-'), short(p.extra.year || '-')]
+        ? columns.map((col) => short(p.extra[col.id] || '-'))
         : [details(p.extra) || '-']),
     ]
   })
@@ -124,8 +130,8 @@ function sheet(e: Entry, receipt: boolean): Content[] {
     ),
     standard
       ? table(
-          ['Role', 'Student', 'Enrollment', 'Department', 'Year'],
-          [52, 120, 83, '*', 33],
+          ['Role', 'Student', 'Enrollment', ...columns.map((col) => col.label)],
+          [48, 94, 72, ...columns.map((col) => col.width)],
           rows,
           true,
         )

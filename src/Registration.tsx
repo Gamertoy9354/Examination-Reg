@@ -226,6 +226,20 @@ export function Registration({ data, s }: { data: Catalog; s: Sport }) {
       return
     }
     const people = [...d.players, ...d.reserves]
+    for (const [i, row] of rows.entries()) {
+      for (const [j, field] of member.entries()) {
+        const raw = row[j + 2]
+        if (!raw || field.kind !== 'choice') continue
+        const match = split(field.options).find(
+          (option) => option.toLowerCase() === raw.toLowerCase(),
+        )
+        if (!match) {
+          fail('Row ' + (i + 1) + ' — “' + raw + '” is not a valid ' + field.label + ' choice.')
+          return
+        }
+        row[j + 2] = match
+      }
+    }
     rows.forEach(([name, id, ...values], i) => {
       people[i + start] = {
         name,
@@ -363,6 +377,7 @@ export function Registration({ data, s }: { data: Catalog; s: Sport }) {
                   optional slots below before pasting. Columns in order
                 </p>
                 <b>{['Name', 'Enrollment number', ...member.map((f) => f.label)].join(' / ')}</b>
+                <p>Use the full department name and the choices shown in the dropdowns.</p>
                 <textarea
                   aria-label="Roster rows"
                   rows={4}

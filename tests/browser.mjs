@@ -76,9 +76,16 @@ try {
   await label('Captain email').fill('captain@example.org')
   await label('Full name').fill('Dev Patel')
   await label('Enrollment number').fill('TEST001')
-  await label('Department').fill('Computer Engineering')
+  const departments = await label('Department').locator('option').allTextContents()
+  assert.equal(departments.length, 15)
+  await label('Department').selectOption('Computer Science and Engineering')
   await label('Year').selectOption('2nd')
+  await label('Class').selectOption('25')
+  await label('Division').selectOption('B')
+  await page.screenshot({ path: 'tmp/captain.png', fullPage: true })
   await click('Continue to roster')
+  for (const name of ['Department', 'Year', 'Class', 'Division'])
+    assert.equal(await label(name).count(), 14)
   await page.locator('summary').click()
   const names = [
     'Arjun Desai',
@@ -96,13 +103,30 @@ try {
     'Mihir Shah',
     'Naman Joshi',
   ]
+  await label('Roster rows').fill('Test\tTEST002\tCivil\t3rd\t24\tA')
+  await click('Fill roster')
+  await page
+    .getByText(/Row 1.*Department choice/)
+    .first()
+    .waitFor()
   await label('Roster rows').fill(
     names
-      .map((v, i) => [v, 'TEST' + String(i + 2).padStart(3, '0'), 'Civil', '3rd'].join('\t'))
+      .map((v, i) =>
+        [
+          v,
+          'TEST' + String(i + 2).padStart(3, '0'),
+          departments[i + 1],
+          '3rd',
+          '24',
+          ['A', 'B', 'C', 'na'][i % 4],
+        ].join('\t'),
+      )
       .join('\n'),
   )
   await click('Fill roster')
   await click('Review entry')
+  await page.getByText('Division · NA').first().waitFor()
+  await page.getByText('Class · 25').first().waitFor()
   await page.getByRole('checkbox').check()
   await click('Submit registration')
   await page.getByText('Registration confirmed').waitFor()
@@ -115,8 +139,10 @@ try {
   await label('Email address').fill('student@example.org')
   await label('Full name').fill('Nisha Shah')
   await label('Enrollment number').fill('TEST020')
-  await label('Department').fill('IT')
+  await label('Department').selectOption('Building and Construction Technology')
   await label('Year').selectOption('1st')
+  await label('Class').selectOption('26')
+  await label('Division').selectOption('NA')
   await page.screenshot({ path: 'tmp/form.png', fullPage: true })
   await click('Review entry')
   await page.getByRole('checkbox').check()

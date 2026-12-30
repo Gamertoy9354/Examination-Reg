@@ -1,15 +1,7 @@
 import { readFileSync, writeFileSync, renameSync, existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
-import {
-  fresh,
-  pageSize,
-  students,
-  update,
-  updateCarnivalBrand,
-  type Store,
-  type State,
-} from './store.js'
+import { fresh, pageSize, students, update, upgradeForms, type Store, type State } from './store.js'
 import type { Entry } from '../src/domain.js'
 // Dev-only, single-process persistence outside Vite's web root.
 export function localStore(dir = join(homedir(), '.kaushalya-dev')): Store {
@@ -22,7 +14,7 @@ export function localStore(dir = join(homedir(), '.kaushalya-dev')): Store {
     renameSync(path + '.tmp', path)
   }
   const existing = read()
-  if (updateCarnivalBrand(existing.state)) save(existing)
+  if (upgradeForms(existing.state)) save(existing)
   let queue = Promise.resolve()
   return {
     async read() {

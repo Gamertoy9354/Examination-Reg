@@ -42,7 +42,13 @@ test('private data, competing submissions, normalized enrollment, stale forms an
   const draft = {
     team: '',
     sportId: 'sport-5',
-    players: [{ name: 'Test', id: 'ex-123', extra: { branch: 'IT', year: '2nd' } }],
+    players: [
+      {
+        name: 'Test',
+        id: 'ex-123',
+        extra: { branch: 'Information Technology', year: '2nd', class: '25', section: 'NA' },
+      },
+    ],
     reserves: [],
     answers: { email: 'test@example.org', phone: '0000000000' },
     division: 'Girls',
@@ -50,6 +56,11 @@ test('private data, competing submissions, normalized enrollment, stale forms an
   const send = (d: object, revision = 1) => call('register', { draft: d, revision })
   assert.equal((await send({ ...draft, division: 'Other' })).status, 400)
   assert.equal((await send({ ...draft, answers: {} })).status, 400)
+  for (const invalid of [{ branch: 'IT' }, { class: '27' }, { section: 'D' }, { section: '' }]) {
+    const student = draft.players[0]
+    const players = [{ ...student, extra: { ...student.extra, ...invalid } }]
+    assert.equal((await send({ ...draft, players })).status, 400)
+  }
   const results = await Promise.all([send(draft), send(draft), send(draft)])
   assert.deepEqual(results.map((r) => r.status).sort(), [200, 409, 409])
   const publicData = await (await call('catalog')).json()
@@ -58,6 +69,7 @@ test('private data, competing submissions, normalized enrollment, stale forms an
   const entries = (await (await call('page', {}, cookie)).json()).entries
   assert.equal(entries.length, 1)
   assert.equal(entries[0].players[0].id, 'EX-123')
+  assert.deepEqual(entries[0].players[0].extra, draft.players[0].extra)
   const config = { ...defaults, maxSports: 1 }
   assert.equal((await call('save', { config, revision: 1 }, cookie)).status, 200)
   assert.equal((await call('save', { config, revision: 1 }, cookie)).status, 409)

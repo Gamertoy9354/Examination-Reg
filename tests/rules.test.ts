@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { defaults } from '../src/defaults.js'
-import { fresh, updateCarnivalBrand } from '../server/store.js'
+import { academicFields, defaults, departments, makeSport } from '../src/defaults.js'
+import { fresh, updateCarnivalBrand, upgradeForms } from '../server/store.js'
 import {
   closed,
   configProblem,
@@ -29,11 +29,40 @@ test('upgrade the original event labels once while retaining organizer settings'
   updateCarnivalBrand(state)
   assert.equal(state.config.title, 'College finals')
 })
+test('academic dropdowns upgrade saved sports once and are included in new sports', () => {
+  const state = structuredClone(fresh())
+  delete state.formVersion
+  for (const s of state.config.sports) {
+    s.fields = s.fields.slice(0, 4)
+    s.fields[2].kind = 'text'
+    s.fields[2].options = ''
+  }
+  state.counts['sport-4'] = 7
+  assert.equal(upgradeForms(state), true)
+  assert.equal(state.revision, 2)
+  assert.equal(state.counts['sport-4'], 7)
+  assert.equal(departments.length, 14)
+  assert.equal(configProblem(configSchema.parse(state.config)), undefined)
+  for (const s of [...state.config.sports, makeSport('new')]) {
+    assert.deepEqual(
+      s.fields.filter((f) => f.scope === 'member'),
+      academicFields(),
+    )
+  }
+  state.config.sports[0].fields[2].options = 'Edited by admin'
+  assert.equal(upgradeForms(state), false)
+  assert.equal(state.config.sports[0].fields[2].options, 'Edited by admin')
+})
 const demo = (s: Sport): Draft => {
   const person = (_: unknown, i: number) => ({
     name: 'Test ' + i,
     id: 'EX' + i,
-    extra: { branch: 'IT', year: i === 2 ? '1st' : '3rd' },
+    extra: {
+      branch: 'Information Technology',
+      year: i === 2 ? '1st' : '3rd',
+      class: '24',
+      section: 'A',
+    },
   })
   return {
     team: 'The team',
@@ -115,7 +144,7 @@ test('new eligibility conditions can be combined by category and roster group', 
   assert.equal(problem(sport, { ...d, division: 'Boys' }), undefined)
   d.players[4].extra.year = '1st'
   assert.equal(problem(sport, d), undefined)
-  d.reserves[0].extra.branch = 'Civil'
+  d.reserves[0].extra.branch = 'Civil Engineering'
   assert.match(problem(sport, d)!, /All the same/)
   assert.ok(configProblem({ ...defaults, sports: [{ ...sport, fields: [] }] }))
 })
