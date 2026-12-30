@@ -1,7 +1,16 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Copy, LogOut, Pencil, Plus, RefreshCw, ShieldCheck } from 'lucide-react'
 import { Alert, Art, Back, Export, Input, Select, request } from './common'
-import { leader, roster, size, when, type Catalog, type Entry, type Sport } from './domain'
+import {
+  leader,
+  roster,
+  size,
+  when,
+  usesTeamSheet,
+  type Catalog,
+  type Entry,
+  type Sport,
+} from './domain'
 import { makeSport } from './defaults'
 import { Summary } from './Registration'
 import { Editor } from './Editor'
@@ -165,7 +174,10 @@ export default function Admin() {
                 {e.sport} · {e.division} · {e.team || leader(e).name} · {when(e.created)} IST
               </summary>
               <p>Reference · {e.id}</p>
-              <Summary e={e} />
+              <Summary
+                e={e}
+                teamList={c.sports.some((s) => s.id === e.sportId && usesTeamSheet(s))}
+              />
               <Export config={c} entries={[e]} receipt />
             </details>
           ))}

@@ -10,6 +10,7 @@ import {
   problem,
   size,
   split,
+  usesTeamSheet,
   when,
   type Catalog,
   type Draft,
@@ -45,7 +46,7 @@ function Questions({
     )
   })
 }
-export function Summary({ e }: { e: Entry }) {
+export function Summary({ e, teamList }: { e: Entry; teamList?: boolean }) {
   const show = (values: Values) =>
     Object.entries(values)
       .filter(([, v]) => v)
@@ -81,7 +82,9 @@ export function Summary({ e }: { e: Entry }) {
             ? e.players.length === 1 && !e.reserves.length
               ? 'Participant'
               : 'Captain'
-            : 'Player ' + (i + 1),
+            : teamList && i === (e.leader ? 0 : 1)
+              ? 'Vice-captain'
+              : 'Player ' + (i + 1),
         ),
       )}
       {e.reserves.map((p, i) => person(p, 'Reserve ' + (i + 1)))}
@@ -90,6 +93,7 @@ export function Summary({ e }: { e: Entry }) {
 }
 export function Registration({ data, s }: { data: Catalog; s: Sport }) {
   const c = data.config
+  const teamList = usesTeamSheet(s)
   const solo = individual(s),
     divisions = split(s.divisions),
     member = s.fields.filter((f) => f.scope === 'member')
@@ -162,7 +166,7 @@ export function Registration({ data, s }: { data: Catalog; s: Sport }) {
         <Input
           required
           maxLength={40}
-          label="Enrollment number"
+          label={teamList ? 'Enrollment number (PEN)' : 'Enrollment number'}
           value={p.id}
           set={(id) => update({ ...p, id })}
         />
@@ -183,6 +187,7 @@ export function Registration({ data, s }: { data: Catalog; s: Sport }) {
               <div className="between">
                 <h3>
                   {role} {i + 1}
+                  {teamList && k === 'players' && i === start && ' · Vice-captain'}
                 </h3>
                 {people.length > min && (
                   <button
@@ -259,11 +264,15 @@ export function Registration({ data, s }: { data: Catalog; s: Sport }) {
           <CheckCircle2 size={42} />
           <h2>Registration confirmed</h2>
           <b>Reference · {entry.id}</b>
-          <p>Save your receipt before leaving this page.</p>
+          <p>
+            {teamList
+              ? 'Print the team PDF for signatures and save your detailed receipt.'
+              : 'Save your receipt before leaving this page.'}
+          </p>
           {entry.notes && <p className="notes">{entry.notes}</p>}
           <Export config={c} entries={[entry]} receipt />
         </div>
-        <Summary e={entry} />
+        <Summary e={entry} teamList={teamList} />
       </div>
     )
   return (
@@ -287,6 +296,12 @@ export function Registration({ data, s }: { data: Catalog; s: Sport }) {
               : 'The captain counts as player 1.'}{' '}
             Only the captain submits the team.
           </b>
+        )}
+        {teamList && (
+          <span>
+            Enter the vice-captain first after the captain. They appear on row 2 of the printed team
+            list.
+          </span>
         )}
         {s.notes && <span className="notes">{s.notes}</span>}
         {s.unique && <span>One entry per student for this sport.</span>}
@@ -351,6 +366,7 @@ export function Registration({ data, s }: { data: Catalog; s: Sport }) {
           ) : review ? (
             <>
               <Summary
+                teamList={teamList}
                 e={{
                   ...d,
                   created: '',

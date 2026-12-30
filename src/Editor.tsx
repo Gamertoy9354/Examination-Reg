@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import { Alert, Art, Input, Select, Toggle } from './common'
-import { artwork } from './defaults'
+import { artwork, setTeamSheet } from './defaults'
 import {
   configProblem,
   configSchema,
@@ -82,7 +82,7 @@ function Fields({ s, patch }: { s: Sport; patch: (p: Partial<Sport>) => void }) 
               <Input
                 required
                 label="Choices, separated by commas"
-                maxLength={500}
+                maxLength={1000}
                 value={f.options}
                 set={(options) => edit(i, { options })}
               />
@@ -332,6 +332,16 @@ export function Editor({ config, initial, save, cancel }: { initial?: Sport } & 
                 set={(v) => patch({ art: +v })}
               />
               <Art i={s.art} />
+              <Select
+                label="Team PDF format"
+                value={s.teamSheet}
+                options={{
+                  standard: 'Registration record',
+                  cricket: 'Cricket with CricHeroes',
+                  outdoor: 'Outdoor team list',
+                }}
+                set={(v) => change(setTeamSheet(s, v as Sport['teamSheet']))}
+              />
               <Input
                 label="Categories, separated by commas"
                 required

@@ -1,6 +1,6 @@
 import postgres from 'postgres'
-import type { Config, Entry } from '../src/domain.js'
-import { academicFields, defaults } from '../src/defaults.js'
+import { split, type Config, type Entry } from '../src/domain.js'
+import { academicFields, defaults, setTeamSheet } from '../src/defaults.js'
 import { poolerTls } from './supabase.js'
 
 export type State = {
@@ -20,7 +20,7 @@ export interface Store {
   ): Promise<void>
 }
 export const pageSize = 100
-const formVersion = 2
+const formVersion = 3
 export const fresh = (): State => ({ config: defaults, revision: 1, counts: {}, formVersion })
 // Apply these fields once so future edits through Sports & rules remain authoritative.
 export function upgradeForms(state: State) {
@@ -28,22 +28,42 @@ export function upgradeForms(state: State) {
   if ((state.formVersion ?? 0) >= formVersion) return renamed
   state.config.committee ??= structuredClone(defaults.committee)
   for (const sport of state.config.sports) {
-    if (sport.fields.some((f) => f.id === 'year' && f.label === 'Year')) {
+    if (
+      (state.formVersion ?? 0) < 2 &&
+      sport.fields.some((f) => f.id === 'year' && f.label === 'Year')
+    ) {
       sport.fields = sport.fields.filter((f) => f.id !== 'year')
       sport.rules = sport.rules.filter((r) => r.field !== 'year' && r.condition?.field !== 'year')
     }
-    if (state.formVersion) continue
-    for (const field of academicFields()) {
-      const existing = sport.fields.find(
-        (f) => f.id === field.id || f.label.toLowerCase() === field.label.toLowerCase(),
-      )
-      if (existing) {
-        // Keep the ID in case a roster rule refers to this question.
-        Object.assign(existing, { ...field, id: existing.id })
-      } else {
-        sport.fields.push(field)
+    if (!state.formVersion)
+      for (const field of academicFields()) {
+        const existing = sport.fields.find(
+          (f) => f.id === field.id || f.label.toLowerCase() === field.label.toLowerCase(),
+        )
+        if (existing) {
+          // Keep the ID in case a roster rule refers to this question.
+          Object.assign(existing, { ...field, id: existing.id })
+        } else {
+          sport.fields.push(field)
+        }
       }
+    const branch = sport.fields.find(
+      (f) => f.id === 'branch' || f.label.toLowerCase() === 'department',
+    )
+    if (branch?.kind === 'choice') {
+      const options = split(branch.options)
+      for (const department of [
+        'Production Technology',
+        'Industrial Chemistry',
+        'Wealth Management',
+      ]) {
+        if (!options.some((v) => v.toLowerCase() === department.toLowerCase()))
+          options.push(department)
+      }
+      branch.options = options.join(', ')
     }
+    const seeded = defaults.sports.find((d) => d.name.toLowerCase() === sport.name.toLowerCase())
+    if (!sport.teamSheet) Object.assign(sport, setTeamSheet(sport, seeded?.teamSheet ?? 'standard'))
   }
   state.formVersion = formVersion
   if (!renamed) state.revision++

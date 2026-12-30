@@ -11,7 +11,7 @@ const field = z.object({
   kind: z.enum(['text', 'number', 'choice', 'email', 'tel']),
   required: z.boolean(),
   scope: z.enum(['member', 'entry']),
-  options: z.string().max(500),
+  options: z.string().max(1000),
 })
 export const operators = {
   min: 'At least',
@@ -37,6 +37,7 @@ const sport = z.object({
   name: label,
   category: label,
   art: z.number().int().min(0).max(15),
+  teamSheet: z.enum(['standard', 'outdoor', 'cricket']),
   open: z.boolean(),
   hidden: z.boolean(),
   min: count.min(1),
@@ -96,6 +97,7 @@ export const split = (s: string) =>
 export const individual = (s: Sport) => s.max === 1 && !s.rmax && !s.separate
 export const leader = (d: Draft) => d.leader || d.players[0]
 export const roster = (d: Draft) => [...d.players, ...d.reserves]
+export const usesTeamSheet = (s: Sport) => s.teamSheet === 'outdoor' || s.teamSheet === 'cricket'
 export const when = (date: string) =>
   new Date(date).toLocaleString('en-IN', {
     dateStyle: 'medium',

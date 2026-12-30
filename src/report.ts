@@ -1,7 +1,7 @@
 import pdf from 'pdfmake/build/pdfmake'
 import fonts from 'pdfmake/build/vfs_fonts'
 import type { Content, TDocumentDefinitions, TableCell } from 'pdfmake/interfaces'
-import { leader, roster, when, type Config, type Entry, type Values } from './domain'
+import { leader, roster, when, usesTeamSheet, type Config, type Entry, type Values } from './domain'
 pdf.addVirtualFileSystem(fonts)
 const green = '#103E30',
   muted = '#596D65',
@@ -23,10 +23,12 @@ function table(
   widths: (number | '*')[],
   rows: TableCell[][],
   dense = false,
+  compact = false,
 ): Content {
-  const pad = dense ? 3 : 6
+  const pad = compact ? 2 : dense ? 3 : 6
   return {
-    fontSize: dense ? 9 : 10,
+    fontSize: compact ? 8.5 : dense ? 9 : 10,
+    lineHeight: compact ? 1.03 : 1.18,
     table: {
       headerRows: 1,
       dontBreakRows: !rows.some((row) =>
@@ -51,7 +53,7 @@ function table(
   }
 }
 const short = (v: string) => v.replace(/(\S{16})(?=\S)/gu, '$1\u200B')
-function sheet(e: Entry, receipt: boolean): Content[] {
+function sheet(e: Entry, receipt: boolean, teamList: boolean): Content[] {
   const title = e.team || leader(e).name
   const details = (values: Values) =>
     Object.entries(values)
@@ -69,15 +71,40 @@ function sheet(e: Entry, receipt: boolean): Content[] {
   const standard =
     columns.length > 0 &&
     people.every((p) => Object.keys(p.extra).every((k) => columns.some((col) => col.id === k)))
+  const profiles = e.labels.cricheroes === 'CricHeroes Name'
+  const outdoor =
+    teamList &&
+    e.labels.phone === 'Mobile number' &&
+    columns.length === 3 &&
+    people.every((p) =>
+      Object.keys(p.extra).every(
+        (k) =>
+          k === 'phone' || (profiles && k === 'cricheroes') || columns.some((col) => col.id === k),
+      ),
+    )
   const rows: TableCell[][] = people.map((p, i) => {
     const ix = i - (e.leader ? 1 : 0)
     const role = solo
       ? 'Participant'
       : i === 0
         ? 'Captain'
-        : ix < e.players.length
-          ? 'Player ' + (ix + 1)
-          : 'Reserve ' + (ix - e.players.length + 1)
+        : teamList && i === 1 && ix < e.players.length
+          ? 'Vice-captain'
+          : ix < e.players.length
+            ? 'Player ' + (ix + 1)
+            : 'Reserve ' + (ix - e.players.length + 1)
+    if (outdoor)
+      return [
+        role,
+        { text: [{ text: short(p.name) + '\n', bold: true }, short(p.id)] },
+        short(p.extra.branch || '-') +
+          '\nClass ' +
+          (p.extra.class || '-') +
+          '   /   Division ' +
+          (p.extra.section || '-'),
+        short(p.extra.phone || '-'),
+        ...(profiles ? [short(p.extra.cricheroes || '-')] : []),
+      ]
     return [
       role,
       { text: short(p.name), bold: true },
@@ -127,14 +154,28 @@ function sheet(e: Entry, receipt: boolean): Content[] {
         e.reserves.length +
         ' RESERVE',
     ),
-    standard
+    outdoor
       ? table(
-          ['Role', 'Student', 'Enrollment', ...columns.map((col) => col.label)],
-          [52, 114, 82, ...columns.map((col) => col.width)],
+          [
+            'Role',
+            'Student / PEN',
+            'Department / Class / Division',
+            'Mobile',
+            ...(profiles ? ['CricHeroes Name'] : []),
+          ],
+          [53, 108, '*', 68, ...(profiles ? [88] : [])],
           rows,
           true,
+          true,
         )
-      : table(['Role', 'Student', 'Enrollment', 'Details'], [55, 115, 85, '*'], rows, true),
+      : standard
+        ? table(
+            ['Role', 'Student', 'Enrollment', ...columns.map((col) => col.label)],
+            [52, 114, 82, ...columns.map((col) => col.width)],
+            rows,
+            true,
+          )
+        : table(['Role', 'Student', 'Enrollment', 'Details'], [55, 115, 85, '*'], rows, true),
     ...(e.notes
       ? [{ stack: [label('INSTRUCTIONS'), { text: short(e.notes) }], unbreakable: true } as Content]
       : []),
@@ -150,7 +191,7 @@ function sheet(e: Entry, receipt: boolean): Content[] {
           { text, fontSize: 9, color: muted, margin: [0, 6, 0, 0] },
         ],
       })),
-      margin: [0, 44, 0, 0],
+      margin: [0, outdoor ? 30 : 44, 0, 0],
     } as Content,
   ]
 }
@@ -198,7 +239,11 @@ export function documentFor(
   })
   const generated = when(new Date().toISOString()) + ' IST'
   const content: Content[] = receipt
-    ? sheet(entries[0], true)
+    ? sheet(
+        entries[0],
+        true,
+        sports.some((s) => s.id === entries[0].sportId && usesTeamSheet(s)),
+      )
     : [
         {
           text: 'REGISTRATION REPORT     /     ' + (sportId ? 'SINGLE SPORT' : 'ALL SPORTS'),
@@ -247,7 +292,13 @@ export function documentFor(
             ]
           : []),
         label('PREPARED ' + generated),
-        ...ordered.flatMap((e) => sheet(e, false)),
+        ...ordered.flatMap((e) =>
+          sheet(
+            e,
+            false,
+            sports.some((s) => s.id === e.sportId && usesTeamSheet(s)),
+          ),
+        ),
       ]
   return {
     pageSize: 'A4',
@@ -276,12 +327,44 @@ export function documentFor(
     content,
   }
 }
-export async function download(c: Config, entries: Entry[], sportId?: string, receipt = false) {
+export async function download(
+  c: Config,
+  entries: Entry[],
+  sportId?: string,
+  receipt = false,
+  mode: 'default' | 'sheets' | 'details' = 'default',
+) {
   const file = receipt
     ? 'receipt-' + entries[0].id
     : sportId
       ? (c.sports.find((s) => s.id === sportId)?.name || 'sport').replace(/[^a-z0-9]+/gi, '-') +
         '-registrations'
       : 'all-sports-registrations'
-  await pdf.createPdf(documentFor(c, entries, sportId, receipt)).download(file + '.pdf')
+  const teams = c.sports
+    .filter((s) => usesTeamSheet(s) && (!sportId || s.id === sportId))
+    .flatMap((s) =>
+      entries
+        .filter((e) => e.sportId === s.id)
+        .sort((a, b) => a.division.localeCompare(b.division) || a.created.localeCompare(b.created)),
+    )
+  if (!teams.length || mode === 'details') {
+    await pdf.createPdf(documentFor(c, entries, sportId, receipt)).download(file + '.pdf')
+    return
+  }
+  const [{ teamSheets }, response] = await Promise.all([
+    import('./teamSheets'),
+    fetch('/team-forms.pdf'),
+  ])
+  if (!response.ok) throw Error('Could not load the team forms. Please try again.')
+  const report =
+    receipt || mode === 'sheets'
+      ? undefined
+      : await pdf.createPdf(documentFor(c, entries, sportId)).getBuffer()
+  const bytes = await teamSheets(c, teams, new Uint8Array(await response.arrayBuffer()), report)
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: 'application/pdf' }))
+  link.download =
+    (receipt ? 'team-' + teams[0].id : mode === 'sheets' ? file + '-team-sheets' : file) + '.pdf'
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000)
 }

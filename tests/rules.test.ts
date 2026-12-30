@@ -11,6 +11,7 @@ import {
   type Sport,
   type Draft,
   type Rule,
+  usesTeamSheet,
 } from '../src/domain.js'
 test('upgrade the original event labels once while retaining organizer settings', () => {
   const state = structuredClone(fresh())
@@ -34,7 +35,8 @@ test('academic dropdowns upgrade saved sports once and are included in new sport
   const state = structuredClone(fresh())
   delete state.formVersion
   for (const s of state.config.sports) {
-    s.fields = s.fields.slice(0, 3)
+    Reflect.deleteProperty(s, 'teamSheet')
+    s.fields = structuredClone(defaults.sports[5].fields.slice(0, 3))
     s.fields[2].kind = 'text'
     s.fields[2].options = ''
   }
@@ -42,11 +44,11 @@ test('academic dropdowns upgrade saved sports once and are included in new sport
   assert.equal(upgradeForms(state), true)
   assert.equal(state.revision, 2)
   assert.equal(state.counts['sport-4'], 7)
-  assert.equal(departments.length, 14)
+  assert.equal(departments.length, 16)
   assert.equal(configProblem(configSchema.parse(state.config)), undefined)
   for (const s of [...state.config.sports, makeSport('new')]) {
     assert.deepEqual(
-      s.fields.filter((f) => f.scope === 'member'),
+      s.fields.filter((f) => ['branch', 'class', 'section'].includes(f.id)),
       academicFields(),
     )
   }
@@ -62,6 +64,8 @@ const demo = (s: Sport): Draft => {
       branch: 'Information Technology',
       class: i === 2 ? '26' : '24',
       section: 'A',
+      ...(usesTeamSheet(s) ? { phone: '0000000000' } : {}),
+      ...(s.teamSheet === 'cricket' ? { cricheroes: 'Test ' + i } : {}),
     },
   })
   return {
@@ -70,20 +74,23 @@ const demo = (s: Sport): Draft => {
     sportId: s.id,
     players: Array.from({ length: s.min }, person),
     reserves: Array.from({ length: s.rmin }, (_, i) => person(null, s.min + i)),
-    answers: { email: 'captain@example.org', phone: '0000000000' },
+    answers: { email: 'captain@example.org', ...(usesTeamSheet(s) ? {} : { phone: '0000000000' }) },
   }
 }
 test('existing forms lose Year once and retain custom fields, rules and committee edits', () => {
   const state = structuredClone(fresh())
   state.formVersion = 1
   Reflect.deleteProperty(state.config, 'committee')
-  const s = state.config.sports[0]
+  const s = state.config.sports[5]
   s.fields[2].options = 'Custom department'
   s.fields.push({ ...s.fields[3], id: 'year', label: 'Year', options: '1st, 2nd' })
   const rule: Rule = { field: 'year', op: 'same', group: 'everyone', n: 0, value: '', division: '' }
   s.rules = [rule, { ...rule, field: 'class' }]
   assert.equal(upgradeForms(state), true)
-  assert.equal(s.fields[2].options, 'Custom department')
+  assert.equal(
+    s.fields[2].options,
+    'Custom department, Production Technology, Industrial Chemistry, Wealth Management',
+  )
   assert.deepEqual(
     s.fields.map((f) => f.id),
     ['phone', 'email', 'branch', 'class', 'section'],
@@ -98,6 +105,43 @@ test('existing forms lose Year once and retain custom fields, rules and committe
   assert.equal(upgradeForms(state), false)
   assert.deepEqual(state.config.committee, [])
   assert.equal(state.revision, 2)
+})
+test('version 2 migration enables the correct team forms and preserves department customizations', () => {
+  const state = structuredClone(fresh())
+  state.formVersion = 2
+  for (const s of state.config.sports) {
+    Reflect.deleteProperty(s, 'teamSheet')
+    s.fields = structuredClone(defaults.sports[5].fields)
+    s.fields[2].options = 'Custom course, Production Technology'
+  }
+  assert.equal(upgradeForms(state), true)
+  for (const [i, s] of state.config.sports.entries()) {
+    assert.equal(s.teamSheet, i === 0 ? 'cricket' : i < 5 ? 'outdoor' : 'standard')
+    assert.equal(
+      s.fields.find((f) => f.id === 'branch')?.options,
+      'Custom course, Production Technology, Industrial Chemistry, Wealth Management',
+    )
+    assert.equal(s.fields.find((f) => f.id === 'phone')?.scope, i < 5 ? 'member' : 'entry')
+    assert.equal(
+      s.fields.some((f) => f.id === 'cricheroes'),
+      i === 0,
+    )
+  }
+  assert.equal(upgradeForms(state), false)
+  assert.equal(state.revision, 2)
+  assert.equal(configProblem(configSchema.parse(state.config)), undefined)
+})
+test('outdoor players and reserves need mobile numbers, and cricket requires CricHeroes names', () => {
+  for (const s of defaults.sports.slice(0, 5)) {
+    const d = demo(s)
+    const last = d.reserves.at(-1) ?? d.players.at(-1)!
+    last.extra.phone = 'bad'
+    assert.match(problem(s, d)!, /Mobile number/)
+    last.extra.phone = '0000000000'
+    delete last.extra.cricheroes
+    if (s.teamSheet === 'cricket') assert.match(problem(s, d)!, /CricHeroes/)
+    else assert.equal(problem(s, d), undefined)
+  }
 })
 test('old registrations omit Year from views and exports without changing the saved entry', () => {
   const sport = defaults.sports[0]

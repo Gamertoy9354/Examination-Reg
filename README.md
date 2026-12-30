@@ -75,12 +75,17 @@ The captain starts as player 1. Listed reserves are mandatory by default. Set th
 - Configure categories, roster ranges, whether the captain plays, team names, entry limits and duplicate checks. Event settings also control the maximum number of distinct sports per student.
 - Add questions per entry or person. Supported types include dropdowns, numbers, email, phone and short text. The captain can paste the remaining roster from a spreadsheet in the column order shown on the form.
 - Every new sport starts with Department, Class (23, 24, 25, 26) and Division (A, B, C, NA) for each person. Category (Boys or Girls) is selected once per registration. For spreadsheet paste, use the full department name from the dropdown. The default column order is Name, Enrollment number, Department, Class, Division.
+- Choose **Team PDF format** in the sport editor. The outdoor formats add Mobile number after Division, and the cricket format adds CricHeroes Name last. Enter the vice-captain directly after the captain, followed by other players and then reserves. The team list uses the enrollment number as PEN.
 - Use **Event settings → Organizing Committee** to edit names and roles on the homepage, in the guidelines and on PDF report covers. Remove all members to hide the section.
 - Add roster rules. Choose a group, a member question and a comparison. Limit a rule to a category or a matching entry answer. All applicable rules must pass. Choices support quotas, exact counts, equality and uniqueness. Numeric comparisons support upper and lower bounds.
 - For example, choose **Starters → Class → At least**, set the count to **2** and the matching answer to **26**. Add a second rule **Everyone → Department → All the same** to require a shared department. To apply the first rule only to junior teams, add a **Format** dropdown once per entry and choose **If Format equals… → Junior**.
 - Names and enrollment numbers are core identity fields. Each enrollment must be unique inside a roster. Enrollment values are case-insensitive and accept letters, digits, slash and hyphen. The editor supports up to 60 starters, 60 reserves, 24 questions and 50 rules per sport. A new comparison type requires extending `src/domain.ts` and its editor UI.
 
 ## Reports and operations
+
+**Download team PDF** creates a printable outdoor list. **Detailed receipt PDF** includes individual academic details and additional answers. Admin reports include the printable forms at the end. **Team sheets PDF** downloads only the printable lists for the selected sport or all applicable sports.
+
+The layouts in `public/team-forms.pdf` come from pages 2 and 3 of the college notice. `src/teamSheets.ts` fills each 15-row page using the configured event title, submission date in India and tournament dates. Unset dates leave the term line blank. Older records retain the captain phone where available and leave missing answers blank. Collect the captain, C.R. and head of department signatures on paper.
 
 Students should download their confirmation PDF before leaving. In **Admin → Registrations**, refresh to include new entries. Select **All sports** or a sport, then download its A4 report. Search filters the list only. Expand a record to reprint a receipt. Reports use the original answers, question labels, sport name and submission timestamp. Names using scripts beyond the bundled Roboto font may need additional PDF fonts.
 
@@ -96,6 +101,7 @@ npm run test:browser
 
 The browser smoke test uses installed Chrome through Playwright. It uses temporary data, exercises a cricket team, chess participant and admin-created sport, and saves sample PDFs under `output/pdf/`. For PostgreSQL testing, optionally set `SW_API_TEST_DATABASE_URL` for the API tests or `SW_TEST_DATABASE_URL` for the browser test. Each must point to a fresh, disposable test database. Tests insert records and change settings.
 
+- After the browser test, run `python tests/check-team-pdfs.py` with PyMuPDF installed to verify the 61 dummy players, empty rows and signature labels in the five outdoor forms and combined reports.
 - `src/defaults.ts` holds the initial catalog. `src/domain.ts` shares schema validation and roster rules between browser and server.
 - `src/Registration.tsx`, `src/Editor.tsx` and `src/Admin.tsx` implement the three workflows. `src/report.ts` loads the PDF engine only when exporting.
 - `api/sports.ts` is the Vercel entry point. `server/handler.ts` authorizes requests. `server/store.ts` serializes PostgreSQL updates so capacity and duplicate checks run in the same transaction as each insert.

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Download, ArrowLeft } from 'lucide-react'
-import type { Config, Entry } from './domain'
+import { usesTeamSheet, type Config, type Entry } from './domain'
 export async function request<T>(action: string, data: object = {}): Promise<T> {
   const res = await fetch('/api/sports', {
     method: 'POST',
@@ -164,33 +164,45 @@ export function Export({
 }) {
   const [busy, set] = useState(false)
   const [error, fail] = useState('')
+  const hasTeamList = config.sports.some(
+    (s) => usesTeamSheet(s) && entries.some((e) => e.sportId === s.id),
+  )
+  async function save(mode: 'default' | 'sheets' | 'details') {
+    set(true)
+    fail('')
+    try {
+      await (await import('./report')).download(config, entries, sportId, receipt, mode)
+    } catch (e) {
+      fail(String(e))
+    } finally {
+      set(false)
+    }
+  }
   return (
     <>
-      <button
-        className="primary"
-        type="button"
-        disabled={busy}
-        onClick={async () => {
-          set(true)
-          fail('')
-          try {
-            await (await import('./report')).download(config, entries, sportId, receipt)
-          } catch (e) {
-            fail(String(e))
-          } finally {
-            set(false)
-          }
-        }}
-      >
+      <button className="primary" type="button" disabled={busy} onClick={() => save('default')}>
         <Download size={17} />
         {busy
           ? 'Preparing PDF…'
           : receipt
-            ? 'Download PDF'
+            ? hasTeamList
+              ? 'Download team PDF'
+              : 'Download PDF'
             : sportId
               ? 'Sport PDF'
               : 'All sports PDF'}
       </button>
+      {hasTeamList && (
+        <button
+          type="button"
+          className="secondary"
+          disabled={busy}
+          onClick={() => save(receipt ? 'details' : 'sheets')}
+        >
+          <Download size={17} />
+          {receipt ? 'Detailed receipt PDF' : 'Team sheets PDF'}
+        </button>
+      )}
       <Alert message={error} />
     </>
   )

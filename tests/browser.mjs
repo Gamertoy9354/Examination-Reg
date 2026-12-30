@@ -74,12 +74,14 @@ try {
   await page.locator('.sport').filter({ hasText: 'Cricket' }).click()
   await label('Category').selectOption('Boys')
   await label('Team name').fill('Bardoli XI (sample)')
-  await label('Captain phone').fill('0000000000')
+  await label('Mobile number').fill('0000000000')
+  await label('CricHeroes Name').fill('Dev_Test')
   await label('Captain email').fill('captain@example.org')
   await label('Full name').fill('Dev Patel')
   await label('Enrollment number').fill('TEST001')
   const departments = await label('Department').locator('option').allTextContents()
-  assert.equal(departments.length, 15)
+  assert.equal(departments.length, 17)
+  assert.deepEqual(departments.slice(-2), ['Industrial Chemistry', 'Wealth Management'])
   await label('Department').selectOption('Computer Science and Engineering')
   assert.equal(await label('Year').count(), 0)
   await label('Class').selectOption('25')
@@ -87,7 +89,7 @@ try {
   await page.screenshot({ path: 'tmp/captain.png', fullPage: true })
   await click('Continue to roster')
   assert.equal(await label('Year').count(), 0)
-  for (const name of ['Department', 'Class', 'Division'])
+  for (const name of ['Department', 'Class', 'Division', 'Mobile number', 'CricHeroes Name'])
     assert.equal(await label(name).count(), 14)
   await page.locator('summary').click()
   const names = [
@@ -121,6 +123,8 @@ try {
           departments[i + 1],
           '24',
           ['A', 'B', 'C', 'na'][i % 4],
+          '00000000' + String(i + 2).padStart(2, '0'),
+          i === 2 ? 'Kunal Test With A Long Profile Name' : 'test_cricket_' + (i + 2),
         ].join('\t'),
       )
       .join('\n'),
@@ -132,10 +136,12 @@ try {
   await page.getByRole('checkbox').check()
   await click('Submit registration')
   await page.getByText('Registration confirmed').waitFor()
-  await download('Download PDF', 'sample-cricket-receipt')
+  await download('Download team PDF', 'sample-cricket-team')
+  await download('Detailed receipt PDF', 'sample-cricket-receipt')
   await page.getByText('All sports', { exact: true }).click()
   await page.setViewportSize({ width: 390, height: 844 })
   await page.locator('.sport').filter({ hasText: 'Chess' }).click()
+  assert.equal(await label('CricHeroes Name').count(), 0)
   await label('Category').selectOption('Girls')
   await label('Phone number').fill('0000000000')
   await label('Email address').fill('student@example.org')
@@ -150,12 +156,42 @@ try {
   await page.getByRole('checkbox').check()
   await click('Submit registration')
   await page.getByText('Registration confirmed').waitFor()
+  // Fill the other four outdoor lists in the isolated test database.
+  const api = new URL('/api/sports', app.resolvedUrls.local[0]).href
+  const { config, revision } = await (
+    await page.request.post(api, { data: { action: 'catalog' } })
+  ).json()
+  for (const [index, s] of config.sports.slice(1, 5).entries()) {
+    assert.equal(s.teamSheet, 'outdoor')
+    assert.ok(!s.fields.some((f) => f.id === 'cricheroes'))
+    const person = (i) => ({
+      name: i === 0 ? 'Riya Shah' : names[i - 1],
+      id: 'TEST' + (index + 1) + String(i + 1).padStart(3, '0'),
+      extra: {
+        branch: departments[15 + (index % 2)],
+        class: '25',
+        section: 'A',
+        phone: '00000' + (index + 1) + String(i + 1).padStart(4, '0'),
+      },
+    })
+    const draft = {
+      team: 'Sample ' + s.name,
+      sportId: s.id,
+      division: 'Girls',
+      answers: { email: 'captain@example.org' },
+      players: Array.from({ length: s.min }, (_, i) => person(i)),
+      reserves: Array.from({ length: s.rmin }, (_, i) => person(i + s.min)),
+    }
+    const res = await page.request.post(api, { data: { action: 'register', draft, revision } })
+    assert.equal(res.status(), 200, await res.text())
+  }
   await page.getByRole('link', { name: 'Admin' }).click()
   await label('Admin password').fill(process.env.ADMIN_PASSWORD)
   await click('Sign in')
-  await page.getByText(/2 entries/).waitFor()
+  await page.getByText(/6 entries/).waitFor()
   await page.setViewportSize({ width: 1280, height: 900 })
   await download('All sports PDF', 'sample-all-sports')
+  await download('Team sheets PDF', 'sample-outdoor-teams')
   await label('Sport for list').selectOption({ label: 'Cricket' })
   await download('Sport PDF', 'sample-cricket')
   await click('Event settings')
@@ -185,7 +221,9 @@ try {
   assert.equal(await label('Year').count(), 0)
   await page.getByText(/All the same/).waitFor()
   assert.equal(errors.length, 0)
-  console.log('PASS: captain, paste, individual, admin, new sport, rule, three PDF downloads.')
+  console.log(
+    'PASS: five outdoor rosters, paste, individual, admin, new sport, rule, five PDF downloads.',
+  )
 } catch (e) {
   console.error(e, (await page.locator('body').innerText()).slice(-650))
   await page.screenshot({ path: 'tmp/browser-failure.png' })
