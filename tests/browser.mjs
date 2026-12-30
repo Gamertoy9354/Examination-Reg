@@ -6,6 +6,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
 process.env.SW_LOCAL_DIR = mkdtempSync(join(tmpdir(), 'sports-test-'))
+// Never inherit production Supabase credentials when running the test suite.
+process.env.SUPABASE_DB_URL = ''
+process.env.POSTGRES_URL = ''
 process.env.DATABASE_URL = process.env.SW_TEST_DATABASE_URL || ''
 process.env.ADMIN_PASSWORD = 'testing-only-admin'
 const app = await createServer({ server: { host: '127.0.0.1' } })

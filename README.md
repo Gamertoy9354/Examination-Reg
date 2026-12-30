@@ -2,6 +2,8 @@
 
 A mobile-friendly registration portal for RNGPIT, Bardoli. One captain submits everyone, including reserves. Individual entrants register themselves. Students do not need accounts.
 
+Supabase Postgres holds the event configuration, eligibility rules, entries and rosters. Vercel serves the React site and its server-side API. The server connects through Supabase's shared transaction pooler. The browser never receives database credentials.
+
 ## Run locally
 
 Use Node.js 24 and npm. From the project root run
@@ -13,24 +15,40 @@ npm run dev
 
 Open the URL printed by Vite. Without a database, **Admin** accepts `local-admin` and saves records under `~/.kaushalya-dev/registrations.json`. This mode is for one local development process. Keep it on localhost and use fictional data. Set `SW_LOCAL_DIR` to isolate different local installations.
 
-To test Postgres locally, copy `.env.example` to `.env.local`, supply a test database URL and an admin password, then restart Vite. The deployed handler has no password or storage fallback.
+To test Supabase locally, copy `.env.example` to `.env.local`, supply a **test project** transaction pooler URI and an admin password, then restart Vite. A loopback PostgreSQL URL is also supported for local integration tests. The deployed handler has no password or storage fallback.
 
 ## Deploy from GitHub
 
 [Import this repository into Vercel](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FGamertoy9354%2FExamination-Reg&env=DATABASE_URL,ADMIN_PASSWORD&project-name=kaushalya-sports)
 
-1. Create a dedicated PostgreSQL database, for example on [Neon Free](https://neon.com/pricing). Copy its pooled TLS connection string. Use a database role that can create tables and indexes in its own schema. Keep the tables private.
+1. Open the existing **Sports-week-registration** project in the [Supabase dashboard](https://supabase.com/dashboard). Choose **Connect → Direct → Transaction pooler → URI**. Use the shared pooler on port `6543`. Replace the password placeholder, including brackets, with the URL-encoded database password. Encode only the password and keep the completed URI private. See [Supabase connection options](https://supabase.com/docs/guides/database/connecting-to-postgres).
 2. In [Vercel New Project](https://vercel.com/new), import `Gamertoy9354/Examination-Reg` on `main`. Keep the root directory at the repository root, the Vite preset, Node 24, build command `npm run build` and output `dist`. The Node function is `/api/sports`. Deploying only the static files omits the API.
 3. Add the two server-side environment variables below in production. Give previews a separate database and password or leave them unconfigured. Do not use a `VITE_` prefix or commit secrets.
-4. Deploy. The first API request creates `sw_settings`, `sw_entries` and an enrollment index, then seeds the catalog once. A redeploy preserves existing settings. After changing environment variables, redeploy to use them.
+4. Deploy. The **Sports-week-registration** project has already been initialized. On an empty, dedicated Supabase project the first request creates the private schema and seeds the catalog once using a database owner connection. Redeploying preserves settings and entries. After changing environment variables, redeploy to use them.
 5. Before announcing the link, sign in at **Admin → Event settings** and check the title, tournament dates, IST deadline and instructions. Save changes. Check the rules for each sport. Use a separate preview database for trial entries.
 
 | Variable | Value |
 | --- | --- |
-| `DATABASE_URL` | A PostgreSQL URL with TLS, such as the pooled connection URL provided by Neon. |
+| `DATABASE_URL` | The Supabase transaction pooler URI. Example format below. |
 | `ADMIN_PASSWORD` | A unique random password of at least 16 characters. Use a password manager. Rotation invalidates signed sessions. |
 
-The design targets a small non-commercial event within free allowances. Check [Vercel Hobby usage](https://vercel.com/docs/plans/hobby), [eligibility](https://vercel.com/legal/terms) and [Neon limits](https://neon.com/pricing) before launch. Hosting eligibility and usage determine costs.
+```text
+postgresql://postgres.PROJECT_REF:ENCODED_PASSWORD@aws-INDEX-REGION.pooler.supabase.com:6543/postgres
+```
+
+For projects with integration-managed variables, the server checks `SUPABASE_DB_URL`, then `DATABASE_URL`, then `POSTGRES_URL`. Configure only one of these for this app. Verify the chosen value points at the intended project's transaction pooler. No Supabase API key is required.
+
+The design targets a small non-commercial event within free allowances. Check [Vercel Hobby usage](https://vercel.com/docs/plans/hobby), [eligibility](https://vercel.com/legal/terms) and [Supabase limits](https://supabase.com/pricing) before launch. Hosting eligibility and usage determine costs.
+
+## Supabase storage and privacy
+
+In **Table Editor**, select the `sports_week` schema. The single row in `settings` stores the catalog, registration counts and configuration revision. The `registrations` table contains one row per submission with the full roster under `data`. Generated columns show the captain, sport, division and team. Use the web admin to change settings so validation and counters remain consistent.
+
+Both tables have row-level security enabled. Keep this schema outside the Data API's exposed schemas. Student access goes through the Vercel function. It validates the submission, checks existing enrollments and capacity, and commits the roster and count in one database transaction. The admin session protects reporting and changes to the catalog. PDFs are generated on demand and do not require a public bucket.
+
+The backend disables prepared statements for transaction pooling and verifies the pooler's hostname and certificate with the [Supabase public CA](https://supabase.com/docs/guides/platform/ssl-enforcement) bundled in `server/supabase-ca.ts`. Update this public trust anchor when Supabase rotates its root. Keep the database password separate from the admin password.
+
+On a fresh deployment, check that the sports catalog loads and the admin entry count agrees with the database. Existing local development files and unrelated databases are never imported automatically.
 
 ## College defaults
 

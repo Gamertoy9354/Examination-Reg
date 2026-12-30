@@ -9,6 +9,7 @@ import { localStore } from '../server/local.js'
 import { handler } from '../server/handler.js'
 import { database } from '../server/store.js'
 import { defaults } from '../src/defaults.js'
+import postgres from 'postgres'
 test('private data, competing submissions, normalized enrollment, stale forms and cross-sport limits', async (t) => {
   const db = process.env.SW_API_TEST_DATABASE_URL
     ? database(process.env.SW_API_TEST_DATABASE_URL)
@@ -61,4 +62,22 @@ test('private data, competing submissions, normalized enrollment, stale forms an
     200,
   )
   assert.match((await (await send(other, 3)).json()).error, /closed/)
+  if (process.env.SW_API_TEST_DATABASE_URL) {
+    const url = process.env.SW_API_TEST_DATABASE_URL
+    const sql = postgres(url, { prepare: false })
+    try {
+      // A fresh server instance must not reset the catalog or lose entries.
+      const afterRestart = await database(url).read()
+      assert.equal(afterRestart.config.open, false)
+      assert.equal(afterRestart.counts['sport-5'], 1)
+      const [flags] = await sql`
+        select count(*)::int as protected from pg_class
+        where relnamespace=to_regnamespace('sports_week') and relkind='r' and relrowsecurity`
+      assert.equal(flags.protected, 2)
+      const [row] = await sql`select sport, division, captain from sports_week.registrations`
+      assert.deepEqual([row.sport, row.division, row.captain], ['Chess', 'Girls', 'Test'])
+    } finally {
+      await sql.end()
+    }
+  }
 })

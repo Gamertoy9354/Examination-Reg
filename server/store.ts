@@ -1,6 +1,7 @@
 import postgres from 'postgres'
 import type { Config, Entry } from '../src/domain.js'
 import { defaults } from '../src/defaults.js'
+import { poolerTls } from './supabase.js'
 
 export type State = { config: Config; revision: number; counts: Record<string, number> }
 export interface Store {
@@ -16,9 +17,13 @@ export interface Store {
 export const pageSize = 100
 export const fresh = (): State => ({ config: defaults, revision: 1, counts: {} })
 export function database(url: string): Store {
+  const target = new URL(url)
+  const supavisor = target.hostname.endsWith('.pooler.supabase.com')
   const sql = postgres(url, {
+    ssl: supavisor ? poolerTls : undefined,
     onnotice: () => {},
     max: 2,
+    // Supavisor can return a different backend for every transaction.
     prepare: false,
     idle_timeout: 15,
     connect_timeout: 10,
@@ -27,10 +32,32 @@ export function database(url: string): Store {
   async function init() {
     await sql.begin(async (sql) => {
       await sql`select pg_advisory_xact_lock(21043001)`
-      await sql`create table if not exists sw_settings (id int primary key, data jsonb not null)`
-      await sql`create table if not exists sw_entries (id text primary key, students text[] not null, data jsonb not null)`
-      await sql`create index if not exists sw_students on sw_entries using gin(students)`
-      await sql`insert into sw_settings values (1,${JSON.stringify(fresh())}::text::jsonb) on conflict do nothing`
+      const [existing] = await sql`
+        select count(*)::int as tables, bool_and(relrowsecurity) as secured
+        from pg_catalog.pg_class
+        where relnamespace = to_regnamespace('sports_week')
+          and relname in ('settings', 'registrations') and relkind = 'r'`
+      if (existing.tables === 2 && existing.secured) return
+      if (existing.tables !== 0) throw Error('Incomplete or unprotected sports_week schema')
+      // Provision an empty Supabase project once. Never rewrite a live catalog on redeploy.
+      await sql`create schema if not exists sports_week`
+      await sql`create table sports_week.settings (
+        id integer primary key check (id=1), data jsonb not null
+      )`
+      await sql`create table sports_week.registrations (
+        id text primary key,
+        students text[] not null,
+        data jsonb not null,
+        submitted_at timestamptz not null default now(),
+        sport text generated always as (data->>'sport') stored,
+        division text generated always as (data->>'division') stored,
+        team text generated always as (data->>'team') stored,
+        captain text generated always as (coalesce(data#>>'{leader,name}',data#>>'{players,0,name}')) stored
+      )`
+      await sql`create index roster_students on sports_week.registrations using gin(students)`
+      await sql`alter table sports_week.settings enable row level security`
+      await sql`alter table sports_week.registrations enable row level security`
+      await sql`insert into sports_week.settings values (1,${JSON.stringify(fresh())}::text::jsonb)`
     })
   }
   const setup = () =>
@@ -41,30 +68,32 @@ export function database(url: string): Store {
   return {
     async read() {
       await setup()
-      return (await sql`select data from sw_settings where id=1`)[0].data
+      return (await sql`select data from sports_week.settings where id=1`)[0].data
     },
     async page(before) {
       await setup()
       return (
-        await sql`select data from sw_entries where ${before}::text='' or id < ${before} order by id desc limit ${pageSize}`
+        await sql`select data from sports_week.registrations where ${before}::text='' or id < ${before} order by id desc limit ${pageSize}`
       ).map((r) => r.data)
     },
     async write(fn) {
       await setup()
       await sql.begin(async (tx) => {
         // Serialize the checks with the write, including when multiple serverless instances are running.
-        const state: State = (await tx`select data from sw_settings where id=1 for update`)[0].data
+        const state: State = (
+          await tx`select data from sports_week.settings where id=1 for update`
+        )[0].data
         const result = await fn(state, async (ids) =>
-          (await tx`select data from sw_entries where students && ${ids}::text[]`).map(
-            (r) => r.data,
-          ),
+          (
+            await tx`select data from sports_week.registrations where students && ${ids}::text[]`
+          ).map((r) => r.data),
         )
         if (result.entry) {
           const e = result.entry
-          await tx`insert into sw_entries values (${e.id},${students(e)}::text[],${JSON.stringify(e)}::text::jsonb)`
+          await tx`insert into sports_week.registrations (id, students, data) values (${e.id},${students(e)}::text[],${JSON.stringify(e)}::text::jsonb)`
         }
         update(state, result)
-        await tx`update sw_settings set data=${JSON.stringify(state)}::text::jsonb where id=1`
+        await tx`update sports_week.settings set data=${JSON.stringify(state)}::text::jsonb where id=1`
       })
     },
   }
