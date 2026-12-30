@@ -30,7 +30,7 @@ To test Supabase locally, copy `.env.example` to `.env.local`, supply a **test p
 | Variable | Value |
 | --- | --- |
 | `DATABASE_URL` | The Supabase transaction pooler URI. Example format below. |
-| `ADMIN_PASSWORD` | A unique random password of at least 16 characters. Use a password manager. Rotation invalidates signed sessions. |
+| `ADMIN_PASSWORD` | Minimum 4 characters. Use a longer, unique random password for production to protect student data. Rotation invalidates signed sessions. |
 
 ```text
 postgresql://postgres.PROJECT_REF:ENCODED_PASSWORD@aws-INDEX-REGION.pooler.supabase.com:6543/postgres

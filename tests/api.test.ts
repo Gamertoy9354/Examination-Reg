@@ -6,10 +6,17 @@ import { join } from 'node:path'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { localStore } from '../server/local.js'
-import { handler } from '../server/handler.js'
+import { handler, validAdminPassword } from '../server/handler.js'
 import { database } from '../server/store.js'
 import { defaults } from '../src/defaults.js'
 import postgres from 'postgres'
+test('admin password requires at least four characters', () => {
+  assert.equal(validAdminPassword(undefined), false)
+  assert.equal(validAdminPassword(''), false)
+  assert.equal(validAdminPassword('123'), false)
+  assert.equal(validAdminPassword('1234'), true)
+  assert.equal(validAdminPassword('longer-password'), true)
+})
 test('private data, competing submissions, normalized enrollment, stale forms and cross-sport limits', async (t) => {
   const db = process.env.SW_API_TEST_DATABASE_URL
     ? database(process.env.SW_API_TEST_DATABASE_URL)

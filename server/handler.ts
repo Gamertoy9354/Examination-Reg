@@ -11,6 +11,11 @@ import {
 } from '../src/domain.js'
 import { students, type Store, pageSize } from './store.js'
 
+export const minAdminPasswordLength = 4
+export function validAdminPassword(value: string | undefined): value is string {
+  return value !== undefined && Array.from(value).length >= minAdminPasswordLength
+}
+
 class Rejection extends Error {
   constructor(
     message: string,
