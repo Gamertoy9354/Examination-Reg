@@ -196,12 +196,12 @@ export function documentFor(
         },
         label('PARTICIPATION BY SPORT'),
         table(
-          ['Sport', 'Category', 'Entries', 'Starters', 'Reserves'],
+          ['Sport', 'Sport type', 'Entries', 'Starters', 'Reserves'],
           ['*', 95, 50, 55, 55],
           summary,
         ),
         {
-          text: 'Player counts include playing captains. Reserves are listed separately. Records follow in sport and division order.',
+          text: 'Player counts include playing captains. Reserves are listed separately. Records are grouped by sport and category.',
           fontSize: 9,
           color: muted,
         },
@@ -209,7 +209,7 @@ export function documentFor(
           ? [
               label('ENTRY DIRECTORY'),
               table(
-                ['Division', 'Team / participant', 'Contact person', 'Players'],
+                ['Category', 'Team / participant', 'Contact person', 'Players'],
                 [70, '*', 140, 45],
                 ordered.map((e) => [
                   short(e.division),

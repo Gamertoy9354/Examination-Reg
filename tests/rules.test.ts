@@ -66,7 +66,7 @@ test('notice, including reserves, girls-only Kho-Kho and four runners', () => {
   )
   for (const sport of defaults.sports) assert.equal(problem(sport, demo(sport)), undefined)
   const kho = defaults.sports[4]
-  assert.match(problem(kho, { ...demo(kho), division: 'Boys' })!, /division/)
+  assert.match(problem(kho, { ...demo(kho), division: 'Boys' })!, /category/)
   const cricket = defaults.sports[0]
   const d = demo(cricket)
   d.reserves.pop()
@@ -75,7 +75,7 @@ test('notice, including reserves, girls-only Kho-Kho and four runners', () => {
   d.reserves[0].id = d.players[0].id
   assert.match(problem({ ...cricket, rmin: 0 }, d)!, /different enrollment/)
 })
-test('new eligibility conditions can be combined by division and roster group', () => {
+test('new eligibility conditions can be combined by category and roster group', () => {
   const s = defaults.sports[0],
     d = demo(s)
   const rule: Rule = {

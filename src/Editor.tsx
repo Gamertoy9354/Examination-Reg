@@ -137,7 +137,7 @@ function Rules({ s, patch }: { s: Sport; patch: (p: Partial<Sport>) => void }) {
       <h3>Roster rules</h3>
       <p>
         All applicable rules must pass. For example, add a Gender dropdown above, then require at
-        least 2 starters with Gender equal to Girls in a mixed division. Everyone includes reserves
+        least 2 starters with Gender equal to Girls in a mixed category. Everyone includes reserves
         and excludes a non-playing captain.
       </p>
       {s.rules.map((r, i) => {
@@ -172,7 +172,7 @@ function Rules({ s, patch }: { s: Sport; patch: (p: Partial<Sport>) => void }) {
                 ))}
               <Select
                 label="Apply in"
-                options={{ '': 'All divisions', ...Object.fromEntries(opts.map((v) => [v, v])) }}
+                options={{ '': 'All categories', ...Object.fromEntries(opts.map((v) => [v, v])) }}
                 value={r.division}
                 set={(division) => edit(i, { division })}
               />
@@ -318,7 +318,7 @@ export function Editor({ config, initial, save, cancel }: { initial?: Sport } & 
                 maxLength={60}
               />
               <Input
-                label="Category"
+                label="Sport type"
                 required
                 value={s.category}
                 set={(category) => patch({ category })}
@@ -332,7 +332,7 @@ export function Editor({ config, initial, save, cancel }: { initial?: Sport } & 
               />
               <Art i={s.art} />
               <Input
-                label="Divisions, separated by commas"
+                label="Categories, separated by commas"
                 required
                 value={s.divisions}
                 set={(divisions) => patch({ divisions })}

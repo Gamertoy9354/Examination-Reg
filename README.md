@@ -44,7 +44,7 @@ The design targets a small non-commercial event within free allowances. Check [V
 
 ## Supabase storage and privacy
 
-In **Table Editor**, select the `sports_week` schema. The single row in `settings` stores the catalog, registration counts and configuration revision. The `registrations` table contains one row per submission with the full roster under `data`. Generated columns show the captain, sport, division and team. Use the web admin to change settings so validation and counters remain consistent.
+In **Table Editor**, select the `sports_week` schema. The single row in `settings` stores the catalog, registration counts and configuration revision. The `registrations` table contains one row per submission with the full roster under `data`. Generated columns show the captain, sport, category (stored as `division`) and team. Use the web admin to change settings so validation and counters remain consistent.
 
 Both tables have row-level security enabled. Keep this schema outside the Data API's exposed schemas. Student access goes through the Vercel function. It validates the submission, checks existing enrollments and capacity, and commits the roster and count in one database transaction. The admin session protects reporting and changes to the catalog. PDFs are generated on demand and do not require a public bucket.
 
@@ -56,7 +56,7 @@ On a fresh deployment, check that the sports catalog loads and the admin entry c
 
 The January 2026 circular supplies the roster sizes. Its January 8 deadline and January 19–23 tournament dates have passed. The initial catalog is open with no automatic closing date. The event title, dates, general instructions and outdoor hardcopy reminder are editable.
 
-| Event | Starters | Reserves | Divisions |
+| Event | Starters | Reserves | Categories |
 | --- | ---: | ---: | --- |
 | Cricket | 11 | 4 | Boys, Girls |
 | Volleyball | 6 | 6 | Boys, Girls |
@@ -67,14 +67,14 @@ The January 2026 circular supplies the roster sizes. Its January 8 deadline and 
 | 100 Meter Race, Shot Put, Discus Throw | 1 each | 0 | Boys, Girls |
 | 400 Meter Relay Race | 4 | 0 | Boys, Girls |
 
-The captain starts as player 1. Listed reserves are mandatory by default. Set the minimum reserve count to zero to make them optional. The captain declares the division for the team. For individual eligibility checks, add a member question and apply a rule per division. Confirm the prescribed outdoor hardcopy format with the college before accepting the generated receipt as a substitute.
+The captain starts as player 1. Listed reserves are mandatory by default. Set the minimum reserve count to zero to make them optional. The captain selects the category for the team. For individual eligibility checks, add a member question and apply a rule per category. Confirm the prescribed outdoor hardcopy format with the college before accepting the generated receipt as a substitute.
 
 ## Configure a sport without code
 
-- Open **Admin → Sports & rules**. Edit, duplicate or add a sport. A new category creates its own catalog filter. Hiding a sport preserves the report history.
-- Configure divisions, roster ranges, whether the captain plays, team names, entry limits and duplicate checks. Event settings also control the maximum number of distinct sports per student.
+- Open **Admin → Sports & rules**. Edit, duplicate or add a sport. A new sport type creates its own catalog filter. Hiding a sport preserves the report history.
+- Configure categories, roster ranges, whether the captain plays, team names, entry limits and duplicate checks. Event settings also control the maximum number of distinct sports per student.
 - Add questions per entry or person. Supported types include dropdowns, numbers, email, phone and short text. The captain can paste the remaining roster from a spreadsheet in the column order shown on the form.
-- Add roster rules. Choose a group, a member question and a comparison. Limit a rule to a division or a matching entry answer. All applicable rules must pass. Choices support quotas, exact counts, equality and uniqueness. Numeric comparisons support upper and lower bounds.
+- Add roster rules. Choose a group, a member question and a comparison. Limit a rule to a category or a matching entry answer. All applicable rules must pass. Choices support quotas, exact counts, equality and uniqueness. Numeric comparisons support upper and lower bounds.
 - For example, add a required **Year** dropdown per person. Choose **Starters → Year → At least**, set the count to **2** and the matching answer to **1st**. Add a second rule **Everyone → Department → All the same** to require a shared department. To apply the first rule only to junior teams, add a **Format** dropdown once per entry and choose **If Format equals… → Junior**.
 - Names and enrollment numbers are core identity fields. Each enrollment must be unique inside a roster. Enrollment values are case-insensitive and accept letters, digits, slash and hyphen. The editor supports up to 60 starters, 60 reserves, 24 questions and 50 rules per sport. A new comparison type requires extending `src/domain.ts` and its editor UI.
 

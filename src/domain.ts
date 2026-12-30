@@ -140,7 +140,7 @@ export function configProblem(c: Config) {
     if (s.min > s.max || s.rmin > s.rmax) return 'Minimum counts cannot exceed the maximum.'
     const divisions = split(s.divisions)
     if (!divisions.length || !unique(divisions) || divisions.some((x) => x.length > 60))
-      return 'Enter distinct divisions, separated by commas.'
+      return 'Enter distinct categories, separated by commas.'
     if (!unique(s.fields.map((f) => f.id)) || !unique(s.fields.map((f) => f.label)))
       return 'Give each question a unique label.'
     for (const f of s.fields)
@@ -162,7 +162,7 @@ export function configProblem(c: Config) {
           return 'Check the entry question and answer used in your rule.'
       }
       if (!f || (r.division && !divisions.includes(r.division)))
-        return 'Select an existing member field and division for each rule.'
+        return 'Select an existing member field and category for each rule.'
       if (!['same', 'unique'].includes(r.op)) {
         if (!r.value) return 'Enter a comparison value for ' + f.label
         if (['gte', 'lte'].includes(r.op)) {
@@ -242,7 +242,7 @@ function fieldError(fields: Field[], a: Values) {
 }
 export function problem(s: Sport, d: Draft) {
   if (d.sportId !== s.id || !split(s.divisions).includes(d.division))
-    return 'Choose a valid division.'
+    return 'Choose a valid category.'
   if (s.teamName && !d.team) return 'Enter a team name.'
   if (
     s.separate !== !!d.leader ||

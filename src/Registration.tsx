@@ -306,7 +306,7 @@ export function Registration({ data, s }: { data: Catalog; s: Sport }) {
                 <div className="grid">
                   <Select
                     required
-                    label="Division"
+                    label="Category"
                     value={d.division}
                     set={(division) => patch({ division })}
                     options={divisions}

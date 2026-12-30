@@ -256,7 +256,7 @@ function Guide({ c }: { c: Config }) {
         <p className="notes">{c.instructions}</p>
         {!!c.maxSports && <p>Each student may play up to {c.maxSports} sports.</p>}
         {[
-          'Choose a sport and division. Check the roster size and any special rules.',
+          'Choose a sport and category. Check the roster size and any special rules.',
           'Enter your details and the enrollment number of every player and reserve. Teammates do not need accounts.',
           'Review your entry, submit it once and save the PDF receipt.',
         ].map((t) => (
