@@ -34,7 +34,38 @@ try {
   await page.goto(app.resolvedUrls.local[0])
   await page.locator('.sport').first().waitFor()
   await page.evaluate(() => document.fonts.ready)
+  await page.locator('.feature-image img').evaluate((img) => img.decode())
+  assert.match(await page.title(), /RNGPIT Sports Carnival 2k27/)
+  assert.equal(await page.locator('h1').textContent(), 'RNGPIT Sports Carnival 2027')
   await page.screenshot({ path: 'tmp/catalog.png', fullPage: true })
+  await click('Previous photo')
+  assert.match(await page.locator('.feature-label').innerText(), /21 \/ 21/)
+  await click('Next photo')
+  await click('All 21 photos')
+  assert.equal(await page.locator('.album-grid button').count(), 21)
+  await page.locator('.album-grid button').first().click()
+  const seen = new Set()
+  for (let i = 0; i < 21; i++) {
+    const photo = page.locator('dialog figure img')
+    await photo.evaluate((img) => img.decode())
+    seen.add(await photo.getAttribute('src'))
+    await page.keyboard.press('ArrowRight')
+  }
+  assert.equal(seen.size, 21)
+  await page.keyboard.press('Escape')
+  await page.setViewportSize({ width: 390, height: 844 })
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390)
+  const feature = page.locator('.feature-image')
+  await feature.dispatchEvent('touchstart', {
+    touches: [{ identifier: 1, clientX: 285, clientY: 400 }],
+  })
+  await feature.dispatchEvent('touchend', {
+    changedTouches: [{ identifier: 1, clientX: 105, clientY: 402 }],
+  })
+  assert.match(await page.locator('.feature-label').innerText(), /02 \/ 21/)
+  await feature.click()
+  await click('Close gallery')
+  await page.setViewportSize({ width: 1280, height: 920 })
   await click('Indoor')
   assert.equal(await page.locator('.sport').count(), 4)
   await click('All sports')

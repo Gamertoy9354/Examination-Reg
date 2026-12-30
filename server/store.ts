@@ -16,6 +16,15 @@ export interface Store {
 }
 export const pageSize = 100
 export const fresh = (): State => ({ config: defaults, revision: 1, counts: {} })
+// Change only the original seeded labels. A customized title or date belongs to the organizer.
+export function updateCarnivalBrand(state: State) {
+  const config = state.config
+  if (config.event !== 'Kaushalya' && config.title !== 'Sports Week 2026') return false
+  if (config.event === 'Kaushalya') config.event = defaults.event
+  if (config.title === 'Sports Week 2026') config.title = defaults.title
+  state.revision++
+  return true
+}
 export function database(url: string): Store {
   const target = new URL(url)
   const supavisor = target.hostname.endsWith('.pooler.supabase.com')
@@ -37,7 +46,13 @@ export function database(url: string): Store {
         from pg_catalog.pg_class
         where relnamespace = to_regnamespace('sports_week')
           and relname in ('settings', 'registrations') and relkind = 'r'`
-      if (existing.tables === 2 && existing.secured) return
+      if (existing.tables === 2 && existing.secured) {
+        const [row] = await sql`select data from sports_week.settings where id=1
+          and (data#>>'{config,event}'='Kaushalya' or data#>>'{config,title}'='Sports Week 2026') for update`
+        if (row && updateCarnivalBrand(row.data))
+          await sql`update sports_week.settings set data=${JSON.stringify(row.data)}::text::jsonb where id=1`
+        return
+      }
       if (existing.tables !== 0) throw Error('Incomplete or unprotected sports_week schema')
       // Provision an empty Supabase project once. Never rewrite a live catalog on redeploy.
       await sql`create schema if not exists sports_week`

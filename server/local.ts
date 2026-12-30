@@ -1,7 +1,15 @@
 import { readFileSync, writeFileSync, renameSync, existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
-import { fresh, pageSize, students, update, type Store, type State } from './store.js'
+import {
+  fresh,
+  pageSize,
+  students,
+  update,
+  updateCarnivalBrand,
+  type Store,
+  type State,
+} from './store.js'
 import type { Entry } from '../src/domain.js'
 // Dev-only, single-process persistence outside Vite's web root.
 export function localStore(dir = join(homedir(), '.kaushalya-dev')): Store {
@@ -9,6 +17,12 @@ export function localStore(dir = join(homedir(), '.kaushalya-dev')): Store {
   const path = join(dir, 'registrations.json')
   const read = (): { state: State; entries: Entry[] } =>
     existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : { state: fresh(), entries: [] }
+  const save = (file: ReturnType<typeof read>) => {
+    writeFileSync(path + '.tmp', JSON.stringify(file), { mode: 0o600 })
+    renameSync(path + '.tmp', path)
+  }
+  const existing = read()
+  if (updateCarnivalBrand(existing.state)) save(existing)
   let queue = Promise.resolve()
   return {
     async read() {
@@ -28,8 +42,7 @@ export function localStore(dir = join(homedir(), '.kaushalya-dev')): Store {
         )
         update(file.state, result)
         if (result.entry) file.entries.push(result.entry)
-        writeFileSync(path + '.tmp', JSON.stringify(file), { mode: 0o600 })
-        renameSync(path + '.tmp', path)
+        save(file)
       })
       queue = next.catch(() => {})
       return next

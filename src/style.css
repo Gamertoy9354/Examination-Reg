@@ -134,7 +134,7 @@ footer {
 .brand {
   font-weight: 850;
   letter-spacing: -1px;
-  font-size: 23px;
+  font-size: 21px;
   line-height: 1.1;
   color: var(--green);
   overflow-wrap: anywhere;
@@ -207,29 +207,9 @@ main.wrap {
   margin-top: 30px;
   min-height: calc(100vh - 242px);
 }
-.hero {
-  isolation: isolate;
-  position: relative;
-  border-radius: 23px;
-  overflow: hidden;
-  background: linear-gradient(110deg, #ffd24b 0%, #ffc52a 42%);
-  display: flex;
-  align-items: center;
-  min-height: clamp(236px, 22.2vw, 293px);
-}
-.hero img {
-  position: absolute;
-  bottom: 0;
-  right: 0;
-  width: 61%;
-  height: 100%;
-  z-index: -1;
-  mask-image: linear-gradient(to right, transparent, #000 13%);
-  object-fit: fill;
-}
 .copy {
   margin: 30px 0 30px 4%;
-  width: 44%;
+  width: 42%;
   color: #10392c;
 }
 .status {
@@ -251,11 +231,12 @@ main.wrap {
 }
 h1 {
   font:
-    italic 800 min(5.43vw, 71px)/1 'Barlow Condensed',
+    italic 800 min(5.4vw, 71px)/0.95 'Barlow Condensed',
     sans-serif;
   text-transform: uppercase;
   letter-spacing: -0.035em;
-  margin: 11px 0 12px -3px;
+  margin: 13px 0 16px -3px;
+  text-wrap: balance;
 }
 h1 span {
   color: transparent;
@@ -688,19 +669,11 @@ details[open] > summary {
   .art-10 {
     width: 117px;
   }
-  .hero {
-    min-height: 212px;
-  }
   .copy {
     margin-block: 22px;
   }
   .facts {
     margin-top: 16px;
-  }
-  .hero img {
-    object-fit: cover;
-    object-position: 45% 50%;
-    mask-image: linear-gradient(to right, transparent, #000 18%);
   }
   .copy p {
     max-width: 270px;
@@ -738,29 +711,10 @@ details[open] > summary {
     font-size: 13px;
     gap: 5px;
   }
-  .hero {
-    border-radius: 17px;
-    min-height: 0;
-    display: block;
-    background: linear-gradient(#ffd044, #ffc52a 60%);
-  }
-  .hero img {
-    display: block;
-    width: 100%;
-    height: auto;
-    mask-image: linear-gradient(to bottom, transparent, #000 11%);
-    position: relative;
-    order: 2;
-    margin-top: -6px;
-  }
-  .hero {
-    display: flex;
-    flex-direction: column;
-  }
   .copy {
     width: 100%;
     text-align: center;
-    padding: 25px 16px 8px;
+    padding: 23px 16px;
     margin: 0;
   }
   .copy p {
@@ -776,7 +730,7 @@ details[open] > summary {
     font-size: 13px;
   }
   h1 {
-    font-size: min(11.6vw, 68px);
+    font-size: min(11.9vw, 58px);
     margin: 8px 0;
   }
   h1 span {
@@ -923,7 +877,7 @@ details[open] > summary {
     gap: 11px;
   }
   .brand small {
-    max-width: 135px;
+    max-width: 185px;
   }
   .login {
     padding: 22px;

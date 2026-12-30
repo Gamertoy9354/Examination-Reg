@@ -20,6 +20,8 @@ import {
 import { closed, individual, size, split, when, type Catalog, type Config } from './domain'
 import { Alert, Art, Back, request } from './common'
 import { Registration } from './Registration'
+import { Highlights } from './Highlights'
+import { defaults } from './defaults'
 import '@fontsource-variable/dm-sans'
 import '@fontsource/barlow-condensed/latin-800-italic.css'
 import './style.css'
@@ -51,7 +53,7 @@ function App() {
   }, [])
   const c = data?.config
   useEffect(() => {
-    if (c) document.title = c.event + ' | ' + c.title
+    if (c) document.title = c.event + ' | Registration'
   }, [c])
   const active = route === 'admin',
     guide = route === 'guide'
@@ -63,7 +65,7 @@ function App() {
           <a className="brand" href="#sports">
             <img width="44" height="44" src="/mark.svg" alt="" />
             <span>
-              {c?.event || 'Kaushalya'}
+              {c?.event || defaults.event}
               <small>{c?.college || 'RNGPIT, Bardoli'}</small>
             </span>
           </a>
@@ -100,14 +102,13 @@ function App() {
           <Registration key={sport.id} data={data} s={sport} />
         ) : (
           <>
-            <section className="hero">
-              <img src="/hero.webp" alt="" />
+            <Highlights>
               <div className="copy">
                 <div className="status">
                   <i />
                   {closed(c) || 'Registration open'}
                 </div>
-                <h1 className={c.title.length > 18 ? 'long' : ''}>
+                <h1 className={c.title.length > 30 ? 'long' : ''}>
                   {c.title.replace(/\s\d{4}$/, '')} <span>{c.title.match(/\s(\d{4})$/)?.[1]}</span>
                 </h1>
                 <p>Register solo or sign up your entire team in one go.</p>
@@ -136,7 +137,7 @@ function App() {
                   )}
                 </div>
               </div>
-            </section>
+            </Highlights>
             <div className="catalog-heading">
               <h2>Choose a sport</h2>
               <div className="search">

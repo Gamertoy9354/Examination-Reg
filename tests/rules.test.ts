@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { defaults } from '../src/defaults.js'
+import { fresh, updateCarnivalBrand } from '../server/store.js'
 import {
   closed,
   configProblem,
@@ -10,6 +11,24 @@ import {
   type Draft,
   type Rule,
 } from '../src/domain.js'
+test('upgrade the original event labels once while retaining organizer settings', () => {
+  const state = structuredClone(fresh())
+  state.config.event = 'Kaushalya'
+  state.config.title = 'Sports Week 2026'
+  state.config.dates = 'February'
+  state.counts['sport-1'] = 3
+  assert.equal(updateCarnivalBrand(state), true)
+  assert.equal(state.config.event, 'RNGPIT Sports Carnival 2k27')
+  assert.equal(state.config.title, 'RNGPIT Sports Carnival 2027')
+  assert.equal(state.config.dates, 'February')
+  assert.equal(state.counts['sport-1'], 3)
+  assert.equal(updateCarnivalBrand(state), false)
+  assert.equal(state.revision, 2)
+  state.config.title = 'College finals'
+  state.config.event = 'Kaushalya'
+  updateCarnivalBrand(state)
+  assert.equal(state.config.title, 'College finals')
+})
 const demo = (s: Sport): Draft => {
   const person = (_: unknown, i: number) => ({
     name: 'Test ' + i,

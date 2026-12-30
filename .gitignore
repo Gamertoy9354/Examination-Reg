@@ -7,3 +7,5 @@ dist/
 tmp/
 output/
 *.log
+/Photos/
+/Photos.zip

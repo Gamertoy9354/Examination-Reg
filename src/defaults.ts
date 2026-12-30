@@ -75,8 +75,8 @@ export function makeSport(id: string, art = 13, n = 1, r = 0): Sport {
 }
 export const defaults: Config = {
   college: 'RNGPIT, Bardoli',
-  event: 'Kaushalya',
-  title: 'Sports Week 2026',
+  event: 'RNGPIT Sports Carnival 2k27',
+  title: 'RNGPIT Sports Carnival 2027',
   dates: '',
   deadline: '',
   open: true,

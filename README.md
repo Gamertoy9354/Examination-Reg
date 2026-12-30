@@ -1,6 +1,8 @@
-# Kaushalya • Sports Week
+# RNGPIT Sports Carnival 2k27
 
 A mobile-friendly registration portal for RNGPIT, Bardoli. One captain submits everyone, including reserves. Individual entrants register themselves. Students do not need accounts.
+
+The 2027 homepage features a gallery of the 2026 carnival. The original photos and archive stay local. The site serves compressed WebP copies in `public/highlights/2026`. Edit the photo order, captions and focal positions in `src/Highlights.tsx`.
 
 Supabase Postgres holds the event configuration, eligibility rules, entries and rosters. Vercel serves the React site and its server-side API. The server connects through Supabase's shared transaction pooler. The browser never receives database credentials.
 
