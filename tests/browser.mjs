@@ -1,0 +1,122 @@
+// Uses an isolated local store by default. SW_TEST_DATABASE_URL must point at a disposable empty database.
+import { chromium } from 'playwright'
+import { createServer } from 'vite'
+import { mkdtempSync, mkdirSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import assert from 'node:assert/strict'
+process.env.SW_LOCAL_DIR = mkdtempSync(join(tmpdir(), 'sports-test-'))
+process.env.DATABASE_URL = process.env.SW_TEST_DATABASE_URL || ''
+process.env.ADMIN_PASSWORD = 'testing-only-admin'
+const app = await createServer({ server: { host: '127.0.0.1' } })
+await app.listen()
+const browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || 'chrome' })
+const page = await browser.newPage({ viewport: { width: 1280, height: 920 } })
+const errors = []
+page.on('pageerror', (e) => {
+  errors.push(e)
+  console.error(e)
+})
+page.setDefaultTimeout(8000)
+const label = (s) => page.getByLabel(s, { exact: false })
+const click = (name) => page.getByRole('button', { name, exact: true }).click()
+const download = async (name, file) => {
+  const pending = page.waitForEvent('download', { timeout: 15000 })
+  await click(name)
+  await (await pending).saveAs('output/pdf/' + file + '.pdf')
+}
+mkdirSync('output/pdf', { recursive: true })
+mkdirSync('tmp', { recursive: true })
+try {
+  await page.goto(app.resolvedUrls.local[0])
+  await page.locator('.sport').first().waitFor()
+  await page.evaluate(() => document.fonts.ready)
+  await page.screenshot({ path: 'tmp/catalog.png', fullPage: true })
+  await click('Indoor')
+  assert.equal(await page.locator('.sport').count(), 4)
+  await click('All sports')
+  await page.locator('.sport').filter({ hasText: 'Cricket' }).click()
+  await label('Division').selectOption('Boys')
+  await label('Team name').fill('Bardoli XI (sample)')
+  await label('Captain phone').fill('0000000000')
+  await label('Captain email').fill('captain@example.org')
+  await label('Full name').fill('Dev Patel')
+  await label('Enrollment number').fill('TEST001')
+  await label('Department').fill('Computer Engineering')
+  await label('Year').selectOption('2nd')
+  await click('Continue to roster')
+  await page.locator('summary').click()
+  const names = [
+    'Arjun Desai',
+    'Krish Shah',
+    'Kunal Patel',
+    'Vihaan Rana',
+    'Devansh Mehta',
+    'Yash Parmar',
+    'Aryan Mishra',
+    'Om Joshi',
+    'Neel Sharma',
+    'Raj Shah',
+    'Varun Desai',
+    'Rahul Patel',
+    'Mihir Shah',
+    'Naman Joshi',
+  ]
+  await label('Roster rows').fill(
+    names
+      .map((v, i) => [v, 'TEST' + String(i + 2).padStart(3, '0'), 'Civil', '3rd'].join('\t'))
+      .join('\n'),
+  )
+  await click('Fill roster')
+  await click('Review entry')
+  await page.getByRole('checkbox').check()
+  await click('Submit registration')
+  await page.getByText('Registration confirmed').waitFor()
+  await download('Download PDF', 'sample-cricket-receipt')
+  await page.getByText('All sports', { exact: true }).click()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.locator('.sport').filter({ hasText: 'Chess' }).click()
+  await label('Division').selectOption('Girls')
+  await label('Phone number').fill('0000000000')
+  await label('Email address').fill('student@example.org')
+  await label('Full name').fill('Nisha Shah')
+  await label('Enrollment number').fill('TEST020')
+  await label('Department').fill('IT')
+  await label('Year').selectOption('1st')
+  await page.screenshot({ path: 'tmp/form.png', fullPage: true })
+  await click('Review entry')
+  await page.getByRole('checkbox').check()
+  await click('Submit registration')
+  await page.getByText('Registration confirmed').waitFor()
+  await page.getByRole('link', { name: 'Admin' }).click()
+  await label('Admin password').fill(process.env.ADMIN_PASSWORD)
+  await click('Sign in')
+  await page.getByText(/2 entries/).waitFor()
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await download('All sports PDF', 'sample-all-sports')
+  await label('Sport for list').selectOption({ label: 'Cricket' })
+  await download('Sport PDF', 'sample-cricket')
+  await click('Sports & rules')
+  await click('Add sport')
+  await label('Sport name').fill('Football')
+  await label('Minimum starters').fill('5')
+  await label('Maximum starters').fill('6')
+  await click('Add rule')
+  await label('Member field').selectOption({ label: 'Department' })
+  await click('Save changes')
+  await page.getByText(/Changes saved/).waitFor()
+  await click('Sign out')
+  await page.getByText('All sports', { exact: true }).click()
+  await page.locator('.sport').filter({ hasText: 'Football' }).click()
+  await page.getByText(/All the same/).waitFor()
+  assert.equal(errors.length, 0)
+  console.log('PASS: captain, paste, individual, admin, new sport, rule, three PDF downloads.')
+} catch (e) {
+  console.error(e, (await page.locator('body').innerText()).slice(-650))
+  await page.screenshot({ path: 'tmp/browser-failure.png' })
+  process.exitCode = 1
+} finally {
+  await browser.close()
+  await app.close()
+  process.exit(process.exitCode || 0)
+}

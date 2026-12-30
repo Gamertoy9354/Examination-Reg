@@ -1,0 +1,218 @@
+import { useEffect, useState, type FormEvent } from 'react'
+import { Copy, LogOut, Pencil, Plus, RefreshCw, ShieldCheck } from 'lucide-react'
+import { Alert, Art, Back, Export, Input, Select, request } from './common'
+import { leader, roster, size, when, type Catalog, type Entry, type Sport } from './domain'
+import { makeSport } from './defaults'
+import { Summary } from './Registration'
+import { Editor } from './Editor'
+export default function Admin() {
+  const [state, update] = useState<Catalog>()
+  const [pw, password] = useState(''),
+    [error, fail] = useState(''),
+    [busy, working] = useState(true),
+    [message, note] = useState('')
+  const [tab, choose] = useState('Registrations'),
+    [edit, open] = useState<Sport | 'settings'>()
+  const [entries, set] = useState<Entry[]>([]),
+    [filter, select] = useState(''),
+    [search, query] = useState('')
+  async function refresh(login?: FormEvent) {
+    login?.preventDefault()
+    fail('')
+    note('')
+    working(true)
+    try {
+      if (login) await request('login', { password: pw })
+      password('')
+      const data = await request<Catalog>('admin')
+      const all: Entry[] = []
+      let before = ''
+      do {
+        const page: { entries: Entry[]; next: string } = await request('page', { before })
+        all.push(...page.entries)
+        before = page.next
+      } while (before)
+      update(data)
+      set(all)
+    } catch (e) {
+      update(undefined)
+      if (login || (e as Error).message.indexOf('Please sign in') === -1) fail((e as Error).message)
+    } finally {
+      working(false)
+    }
+  }
+  useEffect(() => {
+    refresh()
+  }, [])
+  function editor(target?: Sport | 'settings') {
+    open(target)
+    note('')
+    window.scrollTo(0, 0)
+  }
+  if (!state)
+    return (
+      <form onSubmit={refresh} className="panel login stack">
+        <ShieldCheck size={36} />
+        <h2>Admin sign in</h2>
+        <p>Manage sports, rules and registration reports.</p>
+        <Input label="Admin password" required type="password" value={pw} set={password} />
+        <Alert message={error} />
+        <button className="primary" disabled={busy}>
+          {busy ? 'Checking…' : 'Sign in'}
+        </button>
+        <Back />
+      </form>
+    )
+  const c = state.config
+  if (edit)
+    return (
+      <Editor
+        initial={edit === 'settings' ? undefined : edit}
+        config={c}
+        cancel={() => editor()}
+        save={async (config) => {
+          update(await request<Catalog>('save', { config, revision: state.revision }))
+          editor()
+          note('Changes saved. New registrations use the updated rules.')
+        }}
+      />
+    )
+  const filtered = entries.filter((e) => !filter || filter === e.sportId)
+  const visible = filtered.filter((e) =>
+    [e.id, e.team, e.sport, leader(e).name, ...roster(e).flatMap((p) => [p.name, p.id])]
+      .join(' ')
+      .toLowerCase()
+      .includes(search.trim().toLowerCase()),
+  )
+  return (
+    <>
+      <div className="between">
+        <h2>Event admin</h2>
+        <button
+          className="secondary"
+          onClick={async () => {
+            try {
+              await request('logout')
+              update(undefined)
+              set([])
+              query('')
+              note('')
+            } catch (e) {
+              fail((e as Error).message)
+            }
+          }}
+        >
+          <LogOut size={16} />
+          Sign out
+        </button>
+      </div>
+      <div className="tabs">
+        {['Registrations', 'Sports & rules', 'Event settings'].map((t) => (
+          <button
+            key={t}
+            aria-pressed={tab === t}
+            onClick={() => {
+              note('')
+              if (t === 'Event settings') editor('settings')
+              else choose(t)
+            }}
+          >
+            {t}
+          </button>
+        ))}
+      </div>
+      <Alert message={error} />
+      {message && <p className="hint">{message}</p>}
+      {tab === 'Registrations' ? (
+        <>
+          <section className="panel stack">
+            <div className="between">
+              <h3>
+                {filtered.length} entries · {filtered.reduce((n, e) => n + roster(e).length, 0)}{' '}
+                player slots
+              </h3>
+              <button className="secondary" disabled={busy} onClick={() => refresh()}>
+                <RefreshCw size={16} />
+                {busy ? 'Loading…' : 'Refresh'}
+              </button>
+            </div>
+            <div className="grid">
+              <Select
+                label="Sport for list and PDF"
+                options={{
+                  '': 'All sports',
+                  ...Object.fromEntries(c.sports.map((s) => [s.id, s.name])),
+                }}
+                value={filter}
+                set={select}
+              />
+              <Input
+                label="Search list"
+                value={search}
+                set={query}
+                placeholder="Student, enrollment, team or reference"
+              />
+            </div>
+            <div className="row wrap-row">
+              <Export config={c} entries={filtered} sportId={filter} />
+              <small>Includes every entry for the selected sport, regardless of search.</small>
+            </div>
+          </section>
+          {!visible.length && <p>No registrations found.</p>}
+          {visible.map((e) => (
+            <details className="panel" key={e.id}>
+              <summary>
+                {e.sport} · {e.division} · {e.team || leader(e).name} · {when(e.created)} IST
+              </summary>
+              <p>Reference · {e.id}</p>
+              <Summary e={e} />
+              <Export config={c} entries={[e]} receipt />
+            </details>
+          ))}
+        </>
+      ) : (
+        <>
+          <div className="between">
+            <h3>{c.sports.length} sports</h3>
+            <button className="primary" onClick={() => editor(makeSport(crypto.randomUUID()))}>
+              <Plus size={18} />
+              Add sport
+            </button>
+          </div>
+          <section className="panel">
+            {c.sports.map((s) => (
+              <div className="list-item" key={s.id}>
+                <div className="row">
+                  <Art i={s.art} />
+                  <div>
+                    <b>
+                      {s.name} · {s.hidden ? 'Hidden' : s.open ? 'Open' : 'Closed'}
+                    </b>
+                    <p>
+                      {s.category} · {size(s)} · {s.rules.length} custom rules
+                    </p>
+                  </div>
+                </div>
+                <div className="row">
+                  <button
+                    title="Duplicate"
+                    aria-label={'Duplicate ' + s.name}
+                    onClick={() =>
+                      editor({ ...s, name: s.name + ' copy', id: crypto.randomUUID() })
+                    }
+                  >
+                    <Copy size={18} />
+                  </button>
+                  <button className="secondary" onClick={() => editor(s)}>
+                    <Pencil size={15} />
+                    Edit
+                  </button>
+                </div>
+              </div>
+            ))}
+          </section>
+        </>
+      )}
+    </>
+  )
+}

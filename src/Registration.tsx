@@ -1,0 +1,408 @@
+import { useState, type FormEvent } from 'react'
+import { ArrowRight, CheckCircle2, Plus, Trash2 } from 'lucide-react'
+import { Alert, Art, Back, Export, Input, Select, request } from './common'
+import {
+  closed,
+  describe,
+  draftSchema,
+  individual,
+  leader,
+  problem,
+  size,
+  split,
+  when,
+  type Catalog,
+  type Draft,
+  type Entry,
+  type Field,
+  type Person,
+  type Sport,
+  type Values,
+} from './domain'
+const blank = (): Person => ({ name: '', id: '', extra: {} })
+function Questions({
+  fields,
+  values,
+  set,
+}: {
+  fields: Field[]
+  values: Values
+  set: (a: Values) => void
+}) {
+  return fields.map((f) => {
+    const props = {
+      key: f.id,
+      label: f.label,
+      required: f.required,
+      value: values[f.id] || '',
+      set: (v: string) => set({ ...values, [f.id]: v }),
+    }
+    const { key, ...input } = props
+    return f.kind === 'choice' ? (
+      <Select key={key} {...input} options={split(f.options)} />
+    ) : (
+      <Input key={key} {...input} type={f.kind} />
+    )
+  })
+}
+export function Summary({ e }: { e: Entry }) {
+  const show = (values: Values) =>
+    Object.entries(values)
+      .filter(([, v]) => v)
+      .map(([k, v]) => (
+        <span key={k}>
+          {e.labels[k]} · {v}
+        </span>
+      ))
+  const person = (p: Person, role: string) => (
+    <div className="list-item" key={p.id}>
+      <div>
+        <b>
+          {p.name} · {p.id}
+        </b>
+        <div className="values">{show(p.extra)}</div>
+      </div>
+      <small>{role}</small>
+    </div>
+  )
+  return (
+    <div className="panel">
+      <h3>{e.team || leader(e).name}</h3>
+      <p>
+        {e.sport} · {e.division}
+        {e.created ? ' · ' + when(e.created) + ' IST' : ''}
+      </p>
+      <div className="values">{show(e.answers)}</div>
+      {e.leader && person(e.leader, 'Captain')}
+      {e.players.map((p, i) =>
+        person(
+          p,
+          i === 0 && !e.leader
+            ? e.players.length === 1 && !e.reserves.length
+              ? 'Participant'
+              : 'Captain'
+            : 'Player ' + (i + 1),
+        ),
+      )}
+      {e.reserves.map((p, i) => person(p, 'Reserve ' + (i + 1)))}
+    </div>
+  )
+}
+export function Registration({ data, s }: { data: Catalog; s: Sport }) {
+  const c = data.config
+  const solo = individual(s),
+    divisions = split(s.divisions),
+    member = s.fields.filter((f) => f.scope === 'member')
+  const [d, set] = useState<Draft>(() => ({
+    team: '',
+    sportId: s.id,
+    division: divisions.length === 1 ? divisions[0] : '',
+    answers: {},
+    players: Array.from({ length: s.min }, blank),
+    reserves: Array.from({ length: s.rmin }, blank),
+    leader: s.separate ? blank() : undefined,
+  }))
+  const [step, move] = useState(0),
+    [busy, work] = useState(false),
+    [error, fail] = useState(''),
+    [entry, done] = useState<Entry>(),
+    [paste, type] = useState('')
+  const steps = solo ? ['Details', 'Review'] : ['Captain', 'Roster', 'Review']
+  const review = step === steps.length - 1
+  const reason = closed(c, s, data.counts[s.id])
+  const patch = (p: Partial<Draft>) => set({ ...d, ...p })
+  function go(i: number) {
+    move(i)
+    fail('')
+    window.scrollTo(0, 0)
+  }
+  async function next(e: FormEvent) {
+    e.preventDefault()
+    if (!solo && !step) {
+      go(1)
+      return
+    }
+    const parsed = draftSchema.safeParse(d)
+    if (!parsed.success) {
+      fail(
+        'Check names and enrollment numbers. Use letters, digits, hyphens or slashes for enrollment numbers.',
+      )
+      return
+    }
+    const issue = problem(s, parsed.data)
+    if (issue) {
+      fail(issue)
+      return
+    }
+    if (!review) {
+      set(parsed.data)
+      go(step + 1)
+      return
+    }
+    work(true)
+    try {
+      done(await request<Entry>('register', { draft: d, revision: data.revision }))
+      window.scrollTo(0, 0)
+    } catch (e) {
+      fail((e as Error).message)
+    } finally {
+      work(false)
+    }
+  }
+  function fields(p: Person, update: (p: Person) => void) {
+    return (
+      <div className="grid">
+        <Input
+          required
+          maxLength={90}
+          label="Full name"
+          value={p.name}
+          set={(name) => update({ ...p, name })}
+        />
+        <Input
+          required
+          maxLength={40}
+          label="Enrollment number"
+          value={p.id}
+          set={(id) => update({ ...p, id })}
+        />
+        <Questions fields={member} values={p.extra} set={(extra) => update({ ...p, extra })} />
+      </div>
+    )
+  }
+  function group(k: 'players' | 'reserves', min: number, max: number) {
+    const people = d[k],
+      start = k === 'players' && !s.separate ? 1 : 0,
+      role = k === 'players' ? 'Player' : 'Reserve'
+    if (max <= start) return null
+    return (
+      <>
+        {people.map((p, i) =>
+          i < start ? null : (
+            <section className="panel" key={k + i}>
+              <div className="between">
+                <h3>
+                  {role} {i + 1}
+                </h3>
+                {people.length > min && (
+                  <button
+                    type="button"
+                    className="danger"
+                    aria-label={'Remove ' + role + i}
+                    onClick={() => patch({ [k]: people.filter((_, j) => i !== j) })}
+                  >
+                    <Trash2 size={18} />
+                  </button>
+                )}
+              </div>
+              {fields(p, (v) => patch({ [k]: people.map((a, j) => (i === j ? v : a)) }))}
+            </section>
+          ),
+        )}
+        {people.length < max && (
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => patch({ [k]: [...people, blank()] })}
+          >
+            <Plus size={16} />
+            Add {role.toLowerCase()}
+          </button>
+        )}
+      </>
+    )
+  }
+  function fill() {
+    const rows = paste
+      .trim()
+      .split(/\r?\n/)
+      .map((row) => row.split('\t').map((v) => v.trim()))
+    const start = s.separate ? 0 : 1
+    if (
+      rows.length > d.players.length - start + d.reserves.length ||
+      rows.some((a) => a.length < 2 || a.length > member.length + 2)
+    ) {
+      fail('Check the pasted columns and add enough roster slots first.')
+      return
+    }
+    const people = [...d.players, ...d.reserves]
+    rows.forEach(([name, id, ...values], i) => {
+      people[i + start] = {
+        name,
+        id,
+        extra: Object.fromEntries(member.map((f, j) => [f.id, values[j] || ''])),
+      }
+    })
+    patch({ players: people.slice(0, d.players.length), reserves: people.slice(d.players.length) })
+    type('')
+    fail('')
+  }
+  if (entry)
+    return (
+      <div className="narrow">
+        <Back />
+        <div className="panel stack success">
+          <CheckCircle2 size={42} />
+          <h2>Registration confirmed</h2>
+          <b>Reference · {entry.id}</b>
+          <p>Save your receipt before leaving this page.</p>
+          {entry.notes && <p className="notes">{entry.notes}</p>}
+          <Export config={c} entries={[entry]} receipt />
+        </div>
+        <Summary e={entry} />
+      </div>
+    )
+  return (
+    <div className="narrow">
+      <Back />
+      <div className="panel intro">
+        <Art i={s.art} />
+        <div>
+          <small>
+            {s.category} · {divisions.join(' & ')}
+          </small>
+          <h2>{s.name}</h2>
+          <b>{size(s)}</b>
+        </div>
+      </div>
+      <div className="hint stack">
+        {!solo && (
+          <b>
+            {s.separate
+              ? 'Captain is separate from the playing roster.'
+              : 'The captain counts as player 1.'}{' '}
+            Only the captain submits the team.
+          </b>
+        )}
+        {s.notes && <span className="notes">{s.notes}</span>}
+        {s.unique && <span>One entry per student for this sport.</span>}
+        {!!c.maxSports && <span>Maximum sports per student · {c.maxSports}</span>}
+        {s.rules.map((r, i) => (
+          <span key={i}>{describe(s, r)}</span>
+        ))}
+        {c.deadline && <b>Register by {when(c.deadline + '+05:30')} IST</b>}
+      </div>
+      {reason ? (
+        <Alert message={reason} />
+      ) : (
+        <form onSubmit={next}>
+          <div className="steps">
+            {steps.map((name, i) => (
+              <button
+                type="button"
+                key={name}
+                disabled={i >= step || busy}
+                onClick={() => go(i)}
+                className={i === step ? 'current' : ''}
+              >
+                {i + 1}. {name}
+              </button>
+            ))}
+          </div>
+          {step === 0 ? (
+            <>
+              <section className="panel">
+                <h3>Registration details</h3>
+                <div className="grid">
+                  <Select
+                    required
+                    label="Division"
+                    value={d.division}
+                    set={(division) => patch({ division })}
+                    options={divisions}
+                  />
+                  {s.teamName && (
+                    <Input
+                      required
+                      label="Team name"
+                      maxLength={90}
+                      value={d.team}
+                      set={(team) => patch({ team })}
+                    />
+                  )}
+                  <Questions
+                    fields={s.fields.filter((f) => f.scope === 'entry')}
+                    values={d.answers}
+                    set={(answers) => patch({ answers })}
+                  />
+                </div>
+              </section>
+              <section className="panel">
+                <h3>{solo ? 'Participant' : 'Captain'} details</h3>
+                {fields(leader(d), (v) =>
+                  patch(s.separate ? { leader: v } : { players: [v, ...d.players.slice(1)] }),
+                )}
+              </section>
+            </>
+          ) : review ? (
+            <>
+              <Summary
+                e={{
+                  ...d,
+                  created: '',
+                  id: '',
+                  sport: s.name,
+                  category: s.category,
+                  notes: s.notes,
+                  labels: Object.fromEntries(s.fields.map((f) => [f.id, f.label])),
+                }}
+              />
+              <p className="notes">{c.instructions}</p>
+              <label className="check">
+                <input type="checkbox" required />I confirm the details are accurate and I have
+                permission to submit them.
+              </label>
+            </>
+          ) : (
+            <>
+              <details className="panel">
+                <summary>Paste roster from a spreadsheet</summary>
+                <p>
+                  Paste tab-separated rows without headings, starting with{' '}
+                  {s.separate ? 'player 1' : 'player 2'}. Fill players first, then reserves. Add
+                  optional slots below before pasting. Columns in order
+                </p>
+                <b>{['Name', 'Enrollment number', ...member.map((f) => f.label)].join(' / ')}</b>
+                <textarea
+                  aria-label="Roster rows"
+                  rows={4}
+                  value={paste}
+                  onChange={(e) => type(e.target.value)}
+                />
+                <button type="button" className="secondary" onClick={fill}>
+                  Fill roster
+                </button>
+                <Alert message={error} />
+              </details>
+              {group('players', s.min, s.max)}
+              {group('reserves', s.rmin, s.rmax)}
+            </>
+          )}
+          <Alert message={error} />
+          <div className="actions">
+            {step > 0 && (
+              <button
+                type="button"
+                className="secondary"
+                disabled={busy}
+                onClick={() => go(step - 1)}
+              >
+                Back
+              </button>
+            )}
+            <button className="primary" disabled={busy}>
+              {busy
+                ? 'Submitting…'
+                : review
+                  ? 'Submit registration'
+                  : step === 0 && !solo
+                    ? 'Continue to roster'
+                    : 'Review entry'}
+              <ArrowRight size={18} />
+            </button>
+          </div>
+        </form>
+      )}
+    </div>
+  )
+}

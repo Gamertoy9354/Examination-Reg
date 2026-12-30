@@ -1,0 +1,64 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { localStore } from '../server/local.js'
+import { handler } from '../server/handler.js'
+import { database } from '../server/store.js'
+import { defaults } from '../src/defaults.js'
+test('private data, competing submissions, normalized enrollment, stale forms and cross-sport limits', async (t) => {
+  const db = process.env.SW_API_TEST_DATABASE_URL
+    ? database(process.env.SW_API_TEST_DATABASE_URL)
+    : localStore(mkdtempSync(join(tmpdir(), 'kaushalya-')))
+  const server = createServer(handler(db, 'test-password', true))
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => {
+    server.close()
+  })
+  const url = 'http://127.0.0.1:' + (server.address() as AddressInfo).port + '/api/sports'
+  const call = (action: string, data: object = {}, cookie = '') =>
+    fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie },
+      body: JSON.stringify({ action, ...data }),
+    })
+  assert.equal((await call('page')).status, 401)
+  assert.equal((await call('save', { config: defaults })).status, 401)
+  assert.equal((await call('login', { password: 'invalid' })).status, 401)
+  const login = await call('login', { password: 'test-password' })
+  const cookie = login.headers.get('set-cookie')!.split(';')[0]
+  assert.equal((await call('admin', {}, cookie)).status, 200)
+  const draft = {
+    team: '',
+    sportId: 'sport-5',
+    players: [{ name: 'Test', id: 'ex-123', extra: { branch: 'IT', year: '2nd' } }],
+    reserves: [],
+    answers: { email: 'test@example.org', phone: '0000000000' },
+    division: 'Girls',
+  }
+  const send = (d: object, revision = 1) => call('register', { draft: d, revision })
+  assert.equal((await send({ ...draft, division: 'Other' })).status, 400)
+  assert.equal((await send({ ...draft, answers: {} })).status, 400)
+  const results = await Promise.all([send(draft), send(draft), send(draft)])
+  assert.deepEqual(results.map((r) => r.status).sort(), [200, 409, 409])
+  const publicData = await (await call('catalog')).json()
+  assert.equal(publicData.counts['sport-5'], 1)
+  assert.equal(JSON.stringify(publicData).includes('test@example.org'), false)
+  const entries = (await (await call('page', {}, cookie)).json()).entries
+  assert.equal(entries.length, 1)
+  assert.equal(entries[0].players[0].id, 'EX-123')
+  const config = { ...defaults, maxSports: 1 }
+  assert.equal((await call('save', { config, revision: 1 }, cookie)).status, 200)
+  assert.equal((await call('save', { config, revision: 1 }, cookie)).status, 409)
+  const other = { ...draft, sportId: 'sport-6' }
+  assert.equal((await send(other)).status, 409)
+  assert.match((await (await send(other, 2)).json()).error, /maximum/)
+  assert.equal(
+    (await call('save', { config: { ...config, open: false }, revision: 2 }, cookie)).status,
+    200,
+  )
+  assert.match((await (await send(other, 3)).json()).error, /closed/)
+})
