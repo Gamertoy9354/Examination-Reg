@@ -28,7 +28,6 @@ export function academicFields(): Field[] {
   })
   return [
     dropdown('branch', 'Department', departments.join(', ')),
-    dropdown('year', 'Year', '1st, 2nd, 3rd, 4th, 5th, Other'),
     dropdown('class', 'Class', '23, 24, 25, 26'),
     dropdown('section', 'Division', 'A, B, C, NA'),
   ]
@@ -100,6 +99,14 @@ export const defaults: Config = {
   deadline: '',
   open: true,
   maxSports: 0,
+  committee: [
+    { name: 'Prof. S. H. Joshi', role: 'Ex-Officio, Outdoor Sports' },
+    { name: 'Prof. G. P. Barot', role: 'Ex-Officio, Indoor Sports' },
+    { name: 'Dr. M. H. Mangrola', role: 'Ex-Officio, Athletics' },
+    { name: 'Dr. M. B. Desai', role: 'Ex-Officio, Girls Sports' },
+    { name: 'Dr. K. B. Rathod', role: 'Vice-President, Gym Khana' },
+    { name: 'Dr. L. B. Chaudhari', role: 'President, Gym Khana & Director, RNGPIT' },
+  ],
   instructions:
     'For team events, only the captain submits the roster. Individual participants can register themselves. Check enrollment numbers carefully before submitting. No name changes after submission.',
   sports: [[11, 4], [6, 6], [7, 5], [10, 0], [9, 3], [1], [1], [1], [1], [1], [4], [1], [1]].map(

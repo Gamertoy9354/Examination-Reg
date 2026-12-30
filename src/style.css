@@ -438,6 +438,55 @@ textarea::placeholder {
   background-size: 368.8% 368.8%;
   background-position: 65.42% 1% !important;
 }
+.committee {
+  margin-top: 42px;
+  padding: clamp(20px, 3vw, 36px);
+  border-radius: 18px;
+  background: var(--green);
+  color: white;
+}
+.committee h2 {
+  font-size: clamp(21px, 2.3vw, 28px);
+  letter-spacing: -0.7px;
+}
+.committee svg {
+  color: var(--gold);
+}
+.committee ul {
+  list-style: none;
+  margin: 24px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 22px 28px;
+}
+.committee li {
+  border-top: 1px solid #ffffff38;
+  padding-top: 15px;
+  overflow-wrap: anywhere;
+  font-size: 17px;
+}
+.committee li span {
+  display: block;
+  color: #cae4d6;
+  font-size: 14px;
+  margin-top: 4px;
+}
+@media (max-width: 780px) {
+  .committee ul {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+}
+@media (max-width: 480px) {
+  .committee ul {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .committee li {
+    padding-top: 12px;
+  }
+}
 footer.wrap {
   border-top: 1px solid var(--line);
   margin-top: 55px;

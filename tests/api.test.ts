@@ -46,7 +46,7 @@ test('private data, competing submissions, normalized enrollment, stale forms an
       {
         name: 'Test',
         id: 'ex-123',
-        extra: { branch: 'Information Technology', year: '2nd', class: '25', section: 'NA' },
+        extra: { branch: 'Information Technology', class: '25', section: 'NA' },
       },
     ],
     reserves: [],

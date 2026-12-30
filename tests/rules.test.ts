@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { academicFields, defaults, departments, makeSport } from '../src/defaults.js'
 import { fresh, updateCarnivalBrand, upgradeForms } from '../server/store.js'
+import { displayedEntry } from '../server/handler.js'
 import {
   closed,
   configProblem,
@@ -33,7 +34,7 @@ test('academic dropdowns upgrade saved sports once and are included in new sport
   const state = structuredClone(fresh())
   delete state.formVersion
   for (const s of state.config.sports) {
-    s.fields = s.fields.slice(0, 4)
+    s.fields = s.fields.slice(0, 3)
     s.fields[2].kind = 'text'
     s.fields[2].options = ''
   }
@@ -59,8 +60,7 @@ const demo = (s: Sport): Draft => {
     id: 'EX' + i,
     extra: {
       branch: 'Information Technology',
-      year: i === 2 ? '1st' : '3rd',
-      class: '24',
+      class: i === 2 ? '26' : '24',
       section: 'A',
     },
   })
@@ -73,6 +73,52 @@ const demo = (s: Sport): Draft => {
     answers: { email: 'captain@example.org', phone: '0000000000' },
   }
 }
+test('existing forms lose Year once and retain custom fields, rules and committee edits', () => {
+  const state = structuredClone(fresh())
+  state.formVersion = 1
+  Reflect.deleteProperty(state.config, 'committee')
+  const s = state.config.sports[0]
+  s.fields[2].options = 'Custom department'
+  s.fields.push({ ...s.fields[3], id: 'year', label: 'Year', options: '1st, 2nd' })
+  const rule: Rule = { field: 'year', op: 'same', group: 'everyone', n: 0, value: '', division: '' }
+  s.rules = [rule, { ...rule, field: 'class' }]
+  assert.equal(upgradeForms(state), true)
+  assert.equal(s.fields[2].options, 'Custom department')
+  assert.deepEqual(
+    s.fields.map((f) => f.id),
+    ['phone', 'email', 'branch', 'class', 'section'],
+  )
+  assert.deepEqual(
+    s.rules.map((r) => r.field),
+    ['class'],
+  )
+  assert.equal(state.config.committee.length, 6)
+  assert.equal(configProblem(configSchema.parse(state.config)), undefined)
+  state.config.committee = []
+  assert.equal(upgradeForms(state), false)
+  assert.deepEqual(state.config.committee, [])
+  assert.equal(state.revision, 2)
+})
+test('old registrations omit Year from views and exports without changing the saved entry', () => {
+  const sport = defaults.sports[0]
+  const d = demo(sport)
+  d.leader = { name: 'Captain', id: 'LEAD', extra: { year: '1st', class: '25' } }
+  d.players[0].extra.year = '2nd'
+  d.reserves[0].extra.year = '3rd'
+  const entry = {
+    ...d,
+    labels: { year: 'Year', class: 'Class' },
+    id: 'old',
+    sport: sport.name,
+    category: sport.category,
+    created: '',
+    notes: '',
+  }
+  const shown = displayedEntry(entry)
+  assert.doesNotMatch(JSON.stringify(shown), /"year"/)
+  assert.equal(shown.leader?.extra.class, '25')
+  assert.equal(entry.players[0].extra.year, '2nd')
+})
 test('notice, including reserves, girls-only Kho-Kho and four runners', () => {
   assert.equal(configProblem(configSchema.parse(defaults)), undefined)
   assert.deepEqual(
@@ -108,11 +154,11 @@ test('new eligibility conditions can be combined by category and roster group', 
   const s = defaults.sports[0],
     d = demo(s)
   const rule: Rule = {
-    field: 'year',
+    field: 'class',
     group: 'starters',
     op: 'min',
     n: 2,
-    value: '1st',
+    value: '26',
     division: 'Girls',
   }
   const rules: Rule[] = [rule, { ...rule, field: 'branch', op: 'same', group: 'everyone' }]
@@ -142,7 +188,7 @@ test('new eligibility conditions can be combined by category and roster group', 
     undefined,
   )
   assert.equal(problem(sport, { ...d, division: 'Boys' }), undefined)
-  d.players[4].extra.year = '1st'
+  d.players[4].extra.class = '26'
   assert.equal(problem(sport, d), undefined)
   d.reserves[0].extra.branch = 'Civil Engineering'
   assert.match(problem(sport, d)!, /All the same/)

@@ -12,6 +12,16 @@ import {
 import { students, type Store, pageSize } from './store.js'
 
 export const minAdminPasswordLength = 4
+// Keep the original submission intact while omitting the retired field from admin views and exports.
+export function displayedEntry(entry: Entry) {
+  if (entry.labels.year !== 'Year') return entry
+  const copy = structuredClone(entry)
+  delete copy.labels.year
+  delete copy.answers.year
+  if (copy.leader) delete copy.leader.extra.year
+  for (const person of roster(copy)) delete person.extra.year
+  return copy
+}
 export function validAdminPassword(value: string | undefined): value is string {
   return value !== undefined && Array.from(value).length >= minAdminPasswordLength
 }
@@ -178,7 +188,10 @@ export function handler(db: Store, secret: string, local = false) {
       if (b.action === 'admin') return send(await db.read())
       if (b.action === 'page') {
         const entries = await db.page(typeof b.before === 'string' ? b.before : '')
-        return send({ entries, next: entries.length === pageSize ? entries.at(-1)?.id : '' })
+        return send({
+          entries: entries.map(displayedEntry),
+          next: entries.length === pageSize ? entries.at(-1)?.id : '',
+        })
       }
       if (b.action === 'save') {
         const data = configSchema.safeParse(b.config)

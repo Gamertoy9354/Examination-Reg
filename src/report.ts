@@ -63,7 +63,6 @@ function sheet(e: Entry, receipt: boolean): Content[] {
   // Use the field labels saved at submission, including for pre-upgrade rosters.
   const columns = [
     { id: 'branch', label: 'Department', width: '*' as const },
-    { id: 'year', label: 'Year', width: 29 },
     { id: 'class', label: 'Class', width: 27 },
     { id: 'section', label: 'Division', width: 37 },
   ].filter((col) => e.labels[col.id] === col.label && people.some((p) => col.id in p.extra))
@@ -131,7 +130,7 @@ function sheet(e: Entry, receipt: boolean): Content[] {
     standard
       ? table(
           ['Role', 'Student', 'Enrollment', ...columns.map((col) => col.label)],
-          [48, 94, 72, ...columns.map((col) => col.width)],
+          [52, 114, 82, ...columns.map((col) => col.width)],
           rows,
           true,
         )
@@ -154,6 +153,26 @@ function sheet(e: Entry, receipt: boolean): Content[] {
       margin: [0, 44, 0, 0],
     } as Content,
   ]
+}
+function committeeRows(members: Config['committee']): Content[] {
+  const rows: Content[] = []
+  for (let i = 0; i < members.length; i += 3) {
+    const columns = members.slice(i, i + 3).map(({ name, role }) => ({
+      width: 163,
+      stack: [
+        { text: short(name), bold: true },
+        { text: short(role), fontSize: 9, color: muted },
+      ],
+    }))
+    rows.push({
+      unbreakable: true,
+      stack: [
+        ...(i === 0 ? [label('ORGANIZING COMMITTEE')] : []),
+        { columns, columnGap: 12, margin: [0, 3, 0, 5] },
+      ],
+    } as Content)
+  }
+  return rows
 }
 export function documentFor(
   c: Config,
@@ -211,6 +230,7 @@ export function documentFor(
           fontSize: 9,
           color: muted,
         },
+        ...committeeRows(c.committee),
         ...(sportId && ordered.length
           ? [
               label('ENTRY DIRECTORY'),

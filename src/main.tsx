@@ -228,6 +228,7 @@ function App() {
                 </button>
               </div>
             )}
+            <Committee members={c.committee} />
           </>
         )}
       </main>
@@ -240,6 +241,24 @@ function App() {
         </a>
       </footer>
     </>
+  )
+}
+function Committee({ members }: { members: Config['committee'] }) {
+  if (!members?.length) return null
+  return (
+    <section className="committee" aria-labelledby="committee-title">
+      <h2 id="committee-title" className="row">
+        <UsersRound size={28} /> Organizing Committee
+      </h2>
+      <ul>
+        {members.map(({ name, role }, i) => (
+          <li key={i}>
+            <strong>{name}</strong>
+            <span>{role}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 function Guide({ c }: { c: Config }) {
@@ -281,6 +300,7 @@ function Guide({ c }: { c: Config }) {
           </a>
         ))}
       </div>
+      <Committee members={c.committee} />
     </div>
   )
 }

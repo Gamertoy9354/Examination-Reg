@@ -61,6 +61,7 @@ export const configSchema = z.object({
   open: z.boolean(),
   maxSports: z.number().int().min(0).max(200),
   instructions: z.string().max(1500),
+  committee: z.array(z.object({ name: label, role: z.string().trim().min(1).max(100) })).max(50),
   sports: z.array(sport).max(200),
 })
 export type Config = z.infer<typeof configSchema>

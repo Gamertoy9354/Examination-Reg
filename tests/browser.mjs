@@ -37,6 +37,8 @@ try {
   await page.locator('.feature-image img').evaluate((img) => img.decode())
   assert.match(await page.title(), /RNGPIT Sports Carnival 2k27/)
   assert.equal(await page.locator('h1').textContent(), 'RNGPIT Sports Carnival 2027')
+  assert.equal(await page.locator('.committee li').count(), 6)
+  await page.locator('.committee').screenshot({ path: 'tmp/committee.png' })
   await page.screenshot({ path: 'tmp/catalog.png', fullPage: true })
   await click('Previous photo')
   assert.match(await page.locator('.feature-label').innerText(), /21 \/ 21/)
@@ -79,12 +81,13 @@ try {
   const departments = await label('Department').locator('option').allTextContents()
   assert.equal(departments.length, 15)
   await label('Department').selectOption('Computer Science and Engineering')
-  await label('Year').selectOption('2nd')
+  assert.equal(await label('Year').count(), 0)
   await label('Class').selectOption('25')
   await label('Division').selectOption('B')
   await page.screenshot({ path: 'tmp/captain.png', fullPage: true })
   await click('Continue to roster')
-  for (const name of ['Department', 'Year', 'Class', 'Division'])
+  assert.equal(await label('Year').count(), 0)
+  for (const name of ['Department', 'Class', 'Division'])
     assert.equal(await label(name).count(), 14)
   await page.locator('summary').click()
   const names = [
@@ -103,7 +106,7 @@ try {
     'Mihir Shah',
     'Naman Joshi',
   ]
-  await label('Roster rows').fill('Test\tTEST002\tCivil\t3rd\t24\tA')
+  await label('Roster rows').fill('Test\tTEST002\tCivil\t24\tA')
   await click('Fill roster')
   await page
     .getByText(/Row 1.*Department choice/)
@@ -116,7 +119,6 @@ try {
           v,
           'TEST' + String(i + 2).padStart(3, '0'),
           departments[i + 1],
-          '3rd',
           '24',
           ['A', 'B', 'C', 'na'][i % 4],
         ].join('\t'),
@@ -140,7 +142,7 @@ try {
   await label('Full name').fill('Nisha Shah')
   await label('Enrollment number').fill('TEST020')
   await label('Department').selectOption('Building and Construction Technology')
-  await label('Year').selectOption('1st')
+  assert.equal(await label('Year').count(), 0)
   await label('Class').selectOption('26')
   await label('Division').selectOption('NA')
   await page.screenshot({ path: 'tmp/form.png', fullPage: true })
@@ -156,6 +158,13 @@ try {
   await download('All sports PDF', 'sample-all-sports')
   await label('Sport for list').selectOption({ label: 'Cricket' })
   await download('Sport PDF', 'sample-cricket')
+  await click('Event settings')
+  assert.equal(await label('Member name').count(), 6)
+  await click('Add member')
+  await label('Member name').last().fill('Sample Officer')
+  await label('Role').last().fill('Coordinator')
+  await click('Save changes')
+  await page.getByText(/Changes saved/).waitFor()
   await click('Sports & rules')
   await click('Add sport')
   await label('Sport name').fill('Football')
@@ -167,7 +176,13 @@ try {
   await page.getByText(/Changes saved/).waitFor()
   await click('Sign out')
   await page.getByText('All sports', { exact: true }).click()
+  await page.getByText('Sample Officer').waitFor()
+  await page.getByRole('link', { name: 'Guidelines', exact: true }).click()
+  await page.getByText('Sample Officer').waitFor()
+  await page.getByText('All sports', { exact: true }).click()
   await page.locator('.sport').filter({ hasText: 'Football' }).click()
+  await label('Class').waitFor()
+  assert.equal(await label('Year').count(), 0)
   await page.getByText(/All the same/).waitFor()
   assert.equal(errors.length, 0)
   console.log('PASS: captain, paste, individual, admin, new sport, rule, three PDF downloads.')

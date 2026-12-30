@@ -265,6 +265,7 @@ function Rules({ s, patch }: { s: Sport; patch: (p: Partial<Sport>) => void }) {
 export function Editor({ config, initial, save, cancel }: { initial?: Sport } & Props) {
   const [s, change] = useState(initial!)
   const [c, set] = useState(config)
+  const setCommittee = (committee: Config['committee']) => set({ ...c, committee })
   const [error, fail] = useState(''),
     [busy, working] = useState(false)
   const patch = (p: Partial<Sport>) => change({ ...s, ...p })
@@ -461,6 +462,48 @@ export function Editor({ config, initial, save, cancel }: { initial?: Sport } & 
               onChange={(e) => set({ ...c, instructions: e.target.value })}
             />
           </label>
+          <h3>Organizing Committee</h3>
+          <p>Names and roles appear on the homepage, in the guidelines and on report covers.</p>
+          {c.committee.map((member, i) => (
+            <div className="committee-edit" key={i}>
+              <div className="grid">
+                <Input
+                  label="Member name"
+                  required
+                  maxLength={60}
+                  value={member.name}
+                  set={(name) =>
+                    setCommittee(c.committee.map((m, j) => (i === j ? { ...m, name } : m)))
+                  }
+                />
+                <Input
+                  label="Role"
+                  required
+                  maxLength={100}
+                  value={member.role}
+                  set={(role) =>
+                    setCommittee(c.committee.map((m, j) => (i === j ? { ...m, role } : m)))
+                  }
+                />
+              </div>
+              <button
+                type="button"
+                className="danger"
+                aria-label={'Remove ' + (member.name || 'member ' + (i + 1))}
+                onClick={() => setCommittee(c.committee.filter((_, j) => i !== j))}
+              >
+                <Trash2 size={16} /> Remove
+              </button>
+            </div>
+          ))}
+          <button
+            type="button"
+            className="secondary"
+            disabled={c.committee.length >= 50}
+            onClick={() => setCommittee([...c.committee, { name: '', role: '' }])}
+          >
+            <Plus size={16} /> Add member
+          </button>
         </section>
       )}
       <Alert message={error} />
