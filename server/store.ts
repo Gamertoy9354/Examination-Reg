@@ -8,7 +8,7 @@ import {
   type Payment,
   type Photo,
 } from '../src/domain.js'
-import { academicFields, defaults, setTeamSheet } from '../src/defaults.js'
+import { academicFields, defaults, setTeamSheet, shirtField } from '../src/defaults.js'
 import { poolerTls } from './supabase.js'
 
 export type State = {
@@ -53,7 +53,7 @@ export interface Store {
   ): Promise<void>
 }
 export const pageSize = 100
-const formVersion = 4
+const formVersion = 5
 export const fresh = (): State => ({ config: defaults, revision: 1, counts: {}, formVersion })
 // Apply these fields once so future edits through Sports & rules remain authoritative.
 export function upgradeForms(state: State) {
@@ -61,6 +61,11 @@ export function upgradeForms(state: State) {
   if ((state.formVersion ?? 0) >= formVersion) return renamed
   state.config.committee ??= structuredClone(defaults.committee)
   for (const sport of state.config.sports) {
+    if (!sport.fields.some((f) => f.id === 'shirt')) {
+      const index = sport.fields.findIndex((f) => f.id === 'section')
+      sport.fields.splice(index === -1 ? sport.fields.length : index + 1, 0, shirtField())
+    }
+    if (state.formVersion === 4) continue
     const profile = sport.fields.find((f) => f.id === 'cricheroes')
     if (profile) {
       profile.label = 'CricHeroes ID'

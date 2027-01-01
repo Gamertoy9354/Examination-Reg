@@ -67,7 +67,9 @@ function sheet(e: Entry, receipt: boolean, teamList: boolean): Content[] {
     { id: 'branch', label: 'Department', width: '*' as const },
     { id: 'class', label: 'Class', width: 27 },
     { id: 'section', label: 'Division', width: 37 },
+    { id: 'shirt', label: 'T-shirt size', width: 50 },
   ].filter((col) => e.labels[col.id] === col.label && people.some((p) => col.id in p.extra))
+  const shirt = columns.some((col) => col.id === 'shirt')
   const standard =
     columns.length > 0 &&
     people.every((p) => Object.keys(p.extra).every((k) => columns.some((col) => col.id === k)))
@@ -76,7 +78,7 @@ function sheet(e: Entry, receipt: boolean, teamList: boolean): Content[] {
   const outdoor =
     teamList &&
     e.labels.phone === 'Mobile number' &&
-    columns.length === 3 &&
+    columns.length === (shirt ? 4 : 3) &&
     people.every((p) =>
       Object.keys(p.extra).every(
         (k) =>
@@ -102,7 +104,8 @@ function sheet(e: Entry, receipt: boolean, teamList: boolean): Content[] {
           '\nClass ' +
           (p.extra.class || '-') +
           '   /   Division ' +
-          (p.extra.section || '-'),
+          (p.extra.section || '-') +
+          (shirt ? '   /   T-shirt ' + short(p.extra.shirt || '-') : ''),
         short(p.extra.phone || '-'),
         ...(profiles ? [short(p.extra.cricheroes || '-')] : []),
       ]
@@ -160,7 +163,7 @@ function sheet(e: Entry, receipt: boolean, teamList: boolean): Content[] {
           [
             'Role',
             'Student / PEN',
-            'Department / Class / Division',
+            shirt ? 'Department / Class / Division / T-shirt' : 'Department / Class / Division',
             'Mobile',
             ...(profiles ? [e.labels.cricheroes] : []),
           ],

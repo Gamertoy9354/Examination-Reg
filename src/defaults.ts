@@ -58,6 +58,17 @@ export function setTeamSheet(s: Sport, teamSheet: Sport['teamSheet']): Sport {
   return sport
 }
 
+export function shirtField(): Field {
+  return {
+    id: 'shirt',
+    label: 'T-shirt size',
+    kind: 'choice',
+    scope: 'member',
+    required: true,
+    options: 'S, M, L, XL, XXL, Other',
+  }
+}
+
 export function academicFields(): Field[] {
   const dropdown = (id: string, label: string, options: string): Field => ({
     id,
@@ -132,6 +143,7 @@ export function makeSport(id: string, art = 13, n = 1, r = 0): Sport {
           options: '',
         },
         ...academicFields(),
+        shirtField(),
       ],
       rules: [],
     },

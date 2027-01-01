@@ -47,7 +47,7 @@ test('private data, competing submissions, normalized enrollment, stale forms an
       {
         name: 'Test',
         id: 'ex-123',
-        extra: { branch: 'Information Technology', class: '25', section: 'NA' },
+        extra: { branch: 'Information Technology', class: '25', section: 'NA', shirt: 'M' },
       },
     ],
     reserves: [],
@@ -64,7 +64,16 @@ test('private data, competing submissions, normalized enrollment, stale forms an
     call('register', { draft: d, revision, proofs: [proof] })
   assert.equal((await send({ ...draft, division: 'Other' })).status, 400)
   assert.equal((await send({ ...draft, answers: {} })).status, 400)
-  for (const invalid of [{ branch: 'IT' }, { class: '27' }, { section: 'D' }, { section: '' }]) {
+  for (const invalid of [
+    { branch: 'IT' },
+    { class: '27' },
+    { section: 'D' },
+    { section: '' },
+    { shirt: '' },
+    { shirt: 'Other' },
+    { shirt: 'Other:   ' },
+    { shirt: 'XXXS' },
+  ]) {
     const student = draft.players[0]
     const players = [{ ...student, extra: { ...student.extra, ...invalid } }]
     assert.equal((await send({ ...draft, players })).status, 400)

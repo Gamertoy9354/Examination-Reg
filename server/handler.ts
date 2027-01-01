@@ -9,6 +9,8 @@ import {
   roster,
   enrollment,
   participants,
+  customShirt,
+  shirtText,
   confirmed,
   type Entry,
 } from '../src/domain.js'
@@ -265,6 +267,10 @@ export function handler(db: Store, secret: string, local = false) {
                 409,
               )
             }
+          if (sport.fields.some(customShirt)) {
+            for (const p of participants(d))
+              if (p.extra.shirt) p.extra.shirt = shirtText(p.extra.shirt)
+          }
           result = {
             ...d,
             access: random(),

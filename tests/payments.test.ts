@@ -49,7 +49,7 @@ test('only verified, identity-bound payments confirm rosters and photo access is
     team: '',
     division: 'Girls',
     answers: { phone: '0000000000', email: 'student@example.com' },
-    players: [{ id, name, extra: { branch: 'Pharmacy', class: '24', section: 'B' } }],
+    players: [{ id, name, extra: { branch: 'Pharmacy', class: '24', section: 'B', shirt: 'M' } }],
     reserves: [],
   })
   const register = (d: object, proof: object, status = 200) =>
@@ -82,6 +82,30 @@ test('only verified, identity-bound payments confirm rosters and photo access is
   for (const e of [entry, second])
     assert.ok(confirmed(await (await call('status', { id: e.id, access: e.access })).json()))
   assert.ok(confirmed(await (await register(draft('sport-7'), await stage(pdfData))).json()))
+  // The captain's existing payment covers only her own spot on the cricket roster.
+  const cricketRoster = Array.from({ length: 15 }, (_, i) => ({
+    id: 'ST' + (i + 1),
+    name: i === 0 ? 'Riya Shah' : 'Student ' + (i + 1),
+    extra: { branch: 'Pharmacy', class: '24', section: 'B', shirt: 'L', phone: '0000000000' },
+  }))
+  const cricket = {
+    sportId: 'sport-0',
+    team: 'Sample Cricket',
+    division: 'Girls',
+    answers: { email: 'student@example.com' },
+    players: cricketRoster.slice(0, 11),
+    reserves: cricketRoster.slice(11),
+  }
+  const proofCount = await register(cricket, { code }, 400)
+  assert.match((await proofCount.json()).error, /Every participant/)
+  const duplicate = await call(
+    'register',
+    { draft: cricket, revision: 1, proofs: Array(15).fill({ code }) },
+    '',
+    400,
+  )
+  assert.match((await duplicate.json()).error, /Student 2/)
+  assert.equal((await db.read()).counts['sport-0'] ?? 0, 0)
   assert.equal((await office()).fees.length, 1)
   const pending = await (
     await register(draft('sport-8', 'ST2', 'Another Student'), await stage())

@@ -64,6 +64,7 @@ const demo = (s: Sport): Draft => {
       branch: 'Information Technology',
       class: i === 2 ? '26' : '24',
       section: 'A',
+      shirt: 'L',
       ...(usesTeamSheet(s) ? { phone: '0000000000' } : {}),
       ...(s.teamSheet === 'cricket' ? { cricheroes: 'Test ' + i } : {}),
     },
@@ -93,7 +94,7 @@ test('existing forms lose Year once and retain custom fields, rules and committe
   )
   assert.deepEqual(
     s.fields.map((f) => f.id),
-    ['phone', 'email', 'branch', 'class', 'section'],
+    ['phone', 'email', 'branch', 'class', 'section', 'shirt'],
   )
   assert.deepEqual(
     s.rules.map((r) => r.field),
@@ -130,6 +131,34 @@ test('version 2 migration enables the correct team forms and preserves departmen
   assert.equal(upgradeForms(state), false)
   assert.equal(state.revision, 2)
   assert.equal(configProblem(configSchema.parse(state.config)), undefined)
+})
+test('all sports require a size for every participant, including reserves and non-playing captains', () => {
+  const state = structuredClone(fresh())
+  state.formVersion = 4
+  for (const sport of state.config.sports)
+    sport.fields = sport.fields.filter((f) => f.id !== 'shirt')
+  assert.ok(upgradeForms(state))
+  assert.equal(upgradeForms(state), false)
+  for (const s of [...state.config.sports, makeSport('new')]) {
+    const fields = s.fields.filter((f) => f.id === 'shirt')
+    assert.equal(fields.length, 1)
+    assert.equal(fields[0].options, 'S, M, L, XL, XXL, Other')
+    const d = demo(s)
+    const person = d.reserves.at(-1) ?? d.players.at(-1)!
+    delete person.extra.shirt
+    assert.match(problem(s, d)!, /T-shirt size/)
+    for (const size of ['Other', 'Other:', 'Other:    ', 'Other:Other', 'Other:---']) {
+      person.extra.shirt = size
+      assert.match(problem(s, d)!, /custom T-shirt/)
+    }
+    for (const size of ['S', 'M', 'L', 'XL', 'XXL', 'Other:3XL', 'Other:XS']) {
+      person.extra.shirt = size
+      assert.equal(problem(s, d), undefined)
+    }
+    d.leader = { ...structuredClone(d.players[0]), id: 'LEAD' }
+    delete d.leader.extra.shirt
+    assert.match(problem({ ...s, separate: true }, d)!, /T-shirt size/)
+  }
 })
 test('outdoor players need mobile numbers and the CricHeroes ID is optional', () => {
   for (const s of defaults.sports.slice(0, 5)) {

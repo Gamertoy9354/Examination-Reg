@@ -24,9 +24,9 @@ const post = async (action, body = {}) => {
   assert.equal(r.status(), 200, await r.text())
   return r.json()
 }
-const approve = async () => {
+const approve = async (limit = Infinity) => {
   const { fees } = await post('office')
-  for (const f of fees.filter((f) => f.status === 'pending'))
+  for (const f of fees.filter((f) => f.status === 'pending').slice(0, limit))
     await post('reviewFee', {
       file: f.file,
       decision: 'approve',
@@ -120,10 +120,30 @@ try {
   assert.equal(await label('Year').count(), 0)
   await label('Class').selectOption('25')
   await label('Division').selectOption('B')
+  assert.deepEqual((await label('T-shirt size').locator('option').allTextContents()).slice(1), [
+    'S',
+    'M',
+    'L',
+    'XL',
+    'XXL',
+    'Other',
+  ])
+  await label('T-shirt size').selectOption('Other')
+  await click('Continue to roster')
+  await label('Specify your size').fill('XS')
+  await label('T-shirt size').selectOption('XL')
+  assert.equal(await label('Specify your size').count(), 0)
   await page.screenshot({ path: 'tmp/captain.png', fullPage: true })
   await click('Continue to roster')
   assert.equal(await label('Year').count(), 0)
-  for (const name of ['Department', 'Class', 'Division', 'Mobile number', 'CricHeroes ID'])
+  for (const name of [
+    'Department',
+    'Class',
+    'Division',
+    'T-shirt size',
+    'Mobile number',
+    'CricHeroes ID',
+  ])
     assert.equal(await label(name).count(), 14)
   await page.locator('summary').click()
   const names = [
@@ -157,6 +177,7 @@ try {
           departments[i + 1],
           '24',
           ['A', 'B', 'C', 'na'][i % 4],
+          i === 13 ? '3XL' : ['s', 'M', 'L', 'XL', 'XXL'][i % 5],
           '00000000' + String(i + 2).padStart(2, '0'),
           i === 2 ? '6700090901' : 'test_cricket_' + (i + 2),
         ].join('\t'),
@@ -164,15 +185,26 @@ try {
       .join('\n'),
   )
   await click('Fill roster')
+  assert.equal(await label('Specify your size').inputValue(), '3XL')
   await click('Review entry')
   await page.getByText('Division · NA').first().waitFor()
   await page.getByText('Class · 25').first().waitFor()
+  await page.getByText('T-shirt size · 3XL', { exact: true }).waitFor()
+  assert.equal(await page.locator('input[type=file]').count(), 15)
+  await page.getByText(/15 individual payments/).waitFor()
   await attach(15)
   await page.getByRole('checkbox').check()
   await click('Submit registration')
   await page.getByText('Pending verification', { exact: true }).waitFor({ timeout: 30000 })
   assert.equal(await page.getByText('Download team PDF').count(), 0)
   await post('login', { password: process.env.ADMIN_PASSWORD })
+  assert.equal((await post('office')).fees.length, 15)
+  await approve(14)
+  await click('Refresh status')
+  await page.getByText('approved', { exact: true }).first().waitFor()
+  assert.equal(await page.getByText('approved', { exact: true }).count(), 14)
+  assert.equal(await page.getByText('pending', { exact: true }).count(), 1)
+  assert.equal(await page.getByText('Download team PDF').count(), 0)
   await approve()
   await click('Refresh status')
   await page.getByText('Registration confirmed').waitFor()
@@ -191,6 +223,8 @@ try {
   assert.equal(await label('Year').count(), 0)
   await label('Class').selectOption('26')
   await label('Division').selectOption('NA')
+  await label('T-shirt size').selectOption('Other')
+  await label('Specify your size').fill('XS')
   await page.screenshot({ path: 'tmp/form.png', fullPage: true })
   await click('Review entry')
   await attach(1)
@@ -211,6 +245,7 @@ try {
         branch: departments[15 + (index % 2)],
         class: '25',
         section: 'A',
+        shirt: 'M',
         phone: '00000' + (index + 1) + String(i + 1).padStart(4, '0'),
       },
     })
@@ -265,6 +300,12 @@ try {
     )
     if (group) {
       assert.equal(book.getWorksheet(group).rowCount - 3, group === 'Boys' ? 15 : 47)
+      const sheet = book.getWorksheet(group)
+      const sizeColumn = sheet.getRow(3).values.indexOf('T-shirt size')
+      assert.ok(sizeColumn > 0)
+      const sizes = sheet.getColumn(sizeColumn).values.slice(4)
+      assert.equal(sizes.filter(Boolean).length, group === 'Boys' ? 15 : 47)
+      assert.ok(sizes.includes(group === 'Boys' ? '3XL' : 'XS'))
       await download('All sports PDF', 'sample-' + group)
     }
   }

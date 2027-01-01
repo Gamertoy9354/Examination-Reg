@@ -1,14 +1,16 @@
-import { useState, type FormEvent } from 'react'
+import { Fragment, useState, type FormEvent } from 'react'
 import { ArrowRight, Plus, Trash2 } from 'lucide-react'
 import { Alert, Art, Back, Input, Select, request } from './common'
 import { FeeNotice, Proofs, proofsFor, type Evidence } from './Payments'
 import {
   closed,
+  customShirt,
   describe,
   draftSchema,
   individual,
   leader,
   problem,
+  shirtText,
   size,
   split,
   usesTeamSheet,
@@ -40,6 +42,29 @@ function Questions({
       set: (v: string) => set({ ...values, [f.id]: v }),
     }
     const { key, ...input } = props
+    if (customShirt(f)) {
+      const other = input.value.startsWith('Other:') || input.value === 'Other'
+      return (
+        <Fragment key={key}>
+          <Select
+            {...input}
+            options={split(f.options)}
+            value={other ? 'Other' : input.value}
+            set={(v) => input.set(v === 'Other' ? 'Other:' : v)}
+          />
+          {other && (
+            <Input
+              label="Specify your size"
+              required
+              value={input.value.slice(6)}
+              set={(v) => input.set('Other:' + v)}
+              maxLength={30}
+              placeholder="e.g. 3XL"
+            />
+          )}
+        </Fragment>
+      )
+    }
     return f.kind === 'choice' ? (
       <Select key={key} {...input} options={split(f.options)} />
     ) : (
@@ -53,7 +78,7 @@ export function Summary({ e, teamList }: { e: Entry; teamList?: boolean }) {
       .filter(([, v]) => v)
       .map(([k, v]) => (
         <span key={k}>
-          {e.labels[k]} · {v}
+          {e.labels[k]} · {k === 'shirt' ? shirtText(v) : v}
         </span>
       ))
   const person = (p: Person, role: string) => (
@@ -243,6 +268,11 @@ export function Registration({ data, s }: { data: Catalog; s: Sport }) {
         const match = split(field.options).find(
           (option) => option.toLowerCase() === raw.toLowerCase(),
         )
+        if (customShirt(field) && (!match || match === 'Other')) {
+          const size = raw.replace(/^other\s*:?\s*/i, '').trim()
+          row[j + 2] = 'Other:' + size
+          continue
+        }
         if (!match) {
           fail('Row ' + (i + 1) + ' — “' + raw + '” is not a valid ' + field.label + ' choice.')
           return
@@ -382,6 +412,12 @@ export function Registration({ data, s }: { data: Catalog; s: Sport }) {
                 </p>
                 <b>{['Name', 'Enrollment number', ...member.map((f) => f.label)].join(' / ')}</b>
                 <p>Use the full department name and the choices shown in the dropdowns.</p>
+                {member.some(customShirt) && (
+                  <p>
+                    For a custom T-shirt size, paste the size directly in that column, for example
+                    3XL.
+                  </p>
+                )}
                 <textarea
                   aria-label="Roster rows"
                   rows={4}

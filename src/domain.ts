@@ -137,6 +137,9 @@ export const individual = (s: Sport) => s.max === 1 && !s.rmax && !s.separate
 export const leader = (d: Draft) => d.leader || d.players[0]
 export const roster = (d: Draft) => [...d.players, ...d.reserves]
 export const usesTeamSheet = (s: Sport) => s.teamSheet === 'outdoor' || s.teamSheet === 'cricket'
+export const customShirt = (f: Field) =>
+  f.id === 'shirt' && f.kind === 'choice' && split(f.options).includes('Other')
+export const shirtText = (value: string) => value.replace(/^Other:\s*/i, '').trim()
 export const when = (date: string) =>
   new Date(date).toLocaleString('en-IN', {
     dateStyle: 'medium',
@@ -231,7 +234,11 @@ export function checkRules(s: Sport, d: Draft) {
       leader: [leader(d)],
     }[r.group]
     const vals = people.map((p) => (p.extra[r.field] || '').trim().toLowerCase())
-    const n = vals.filter((v) => v === r.value.toLowerCase()).length
+    const n = vals.filter(
+      (v) =>
+        v === r.value.toLowerCase() ||
+        (r.field === 'shirt' && r.value === 'Other' && v.startsWith('other:')),
+    ).length
     const ok = {
       min: n >= r.n,
       max: n <= r.n,
@@ -271,6 +278,17 @@ function fieldError(fields: Field[], a: Values) {
     const v = a[f.id]
     if (!v) {
       if (f.required) return 'Enter ' + f.label
+      continue
+    }
+    if (customShirt(f) && (v === 'Other' || v.startsWith('Other:'))) {
+      const size = shirtText(v)
+      if (
+        !/[\p{L}\p{N}]/u.test(size) ||
+        /^other\b/i.test(size) ||
+        size.length > 30 ||
+        /[\r\n\t]/.test(size)
+      )
+        return 'Enter your custom T-shirt size, for example 3XL.'
       continue
     }
     if (

@@ -45,9 +45,10 @@ export function FeeNotice() {
       <div>
         <strong>₹200 per student · Pay once for all sports</strong>
         <p>
-          Pay on the college ERP under <b>Event Registration → Sports Carnival</b>. Attach each
-          participant’s receipt (PDF, PNG, JPEG or JPG). Registration is confirmed after the
-          organizers verify every payment.
+          Every student, including captains and reserves, must pay ₹200 individually on the ERP
+          under <b>Event Registration → Sports Carnival</b>. Attach a separate receipt (PDF, PNG,
+          JPEG or JPG) for each person. The organizers must verify every payment before
+          confirmation.
         </p>
       </div>
     </aside>
@@ -65,10 +66,16 @@ export function Proofs({
 }) {
   return (
     <section className="panel stack">
-      <h3>ERP fee receipts</h3>
+      <h3>ERP fee receipts · ₹200 per person</h3>
+      {participants(draft).length > 1 && (
+        <strong>
+          This roster needs {participants(draft).length} individual payments. One receipt covers one
+          student only.
+        </strong>
+      )}
       <p>
-        Include everyone, including reserves. Already submitted for another sport? Use that
-        student’s private payment code or attach the same file again. PDFs can be up to 2 MB.
+        Already paid for another sport? Use that student’s private payment code or attach the same
+        file again. PDFs can be up to 2 MB.
       </p>
       {participants(draft).map((p, i) => {
         const v = values[p.id],
