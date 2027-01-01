@@ -1,7 +1,14 @@
-import { Fragment, useState, type FormEvent } from 'react'
+import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowRight, Plus, Trash2 } from 'lucide-react'
 import { Alert, Art, Back, Input, Select, request } from './common'
-import { FeeNotice, ReceiptInput, proofKey, proofsFor, type Evidence } from './Payments'
+import {
+  FeeNotice,
+  ReceiptInput,
+  SavedReceipt,
+  proofKey,
+  proofsFor,
+  type Evidence,
+} from './Payments'
 import {
   closed,
   customShirt,
@@ -78,10 +85,12 @@ export function Summary({
   e,
   teamList,
   evidence,
+  paid,
 }: {
   e: Entry
   teamList?: boolean
   evidence?: Evidence
+  paid?: Set<string>
 }) {
   const show = (values: Values) =>
     Object.entries(values)
@@ -101,9 +110,11 @@ export function Summary({
         {evidence && (
           <small className="proof-label">
             ERP receipt ·{' '}
-            {typeof evidence[proofKey(p)] === 'string'
-              ? 'Private payment code entered'
-              : (evidence[proofKey(p)] as File)?.name}
+            {paid?.has(enrollment(p.id))
+              ? 'Already saved from an earlier registration'
+              : typeof evidence[proofKey(p)] === 'string'
+                ? 'Private payment code entered'
+                : (evidence[proofKey(p)] as File)?.name}
           </small>
         )}
       </div>
@@ -205,7 +216,24 @@ export function Registration({
     [error, fail] = useState(''),
     [evidence, attach] = useState<Evidence>({}),
     [progress, report] = useState(''),
-    [paste, type] = useState('')
+    [paste, type] = useState(''),
+    [paid, setPaid] = useState<Set<string>>(new Set())
+  const checked = useRef(new Set<string>())
+  const ids = [...new Set(participants(d).map((p) => enrollment(p.id.trim())))].filter(Boolean)
+  // Look up receipts from earlier registrations. If this fails the student can still upload one.
+  useEffect(() => {
+    const unknown = ids.filter((id) => !checked.current.has(id))
+    if (!unknown.length) return
+    const timer = setTimeout(() => {
+      request<{ saved: string[] }>('savedReceipts', { ids: unknown })
+        .then(({ saved }) => {
+          for (const id of unknown) checked.current.add(id)
+          if (saved.length) setPaid((old) => new Set([...old, ...saved]))
+        })
+        .catch(() => {})
+    }, 350)
+    return () => clearTimeout(timer)
+  }, [ids.join()])
   const steps = solo ? ['Details', 'Review'] : ['Captain', 'Roster', 'Review']
   const review = step === steps.length - 1
   const reason = !edit && closed(c, s, data.counts[s.id])
@@ -218,8 +246,8 @@ export function Registration({
   async function next(e: FormEvent) {
     e.preventDefault()
     if (!edit && !solo && !step) {
-      if (!evidence[proofKey(leader(d))]) {
-        fail('Enter the captain’s enrollment number and attach their receipt or payment code.')
+      if (!paid.has(enrollment(leader(d).id.trim())) && !evidence[proofKey(leader(d))]) {
+        fail('Enter the captain’s enrollment number and attach their receipt.')
         return
       }
       go(1)
@@ -244,7 +272,12 @@ export function Registration({
     }
     work(true)
     try {
-      const proofs = await proofsFor(parsed.data, evidence, report, new Set(retained.keys()))
+      const proofs = await proofsFor(
+        parsed.data,
+        evidence,
+        report,
+        new Set([...retained.keys(), ...paid]),
+      )
       report('Submitting…')
       if (edit) {
         const { newAccess } = await request<{ newAccess?: string }>('editEntry', {
@@ -292,9 +325,12 @@ export function Registration({
             Saved ERP receipt · {saved.name} · {saved.id} · {saved.status}
           </div>
         ) : (
-          (!solo || edit) && (
+          (!solo || edit) &&
+          (paid.has(enrollment(p.id.trim())) ? (
+            <SavedReceipt />
+          ) : (
             <ReceiptInput key={proofKey(p)} person={p} values={evidence} set={attach} />
-          )
+          ))
         )}
       </>
     )
@@ -505,6 +541,7 @@ export function Registration({
             <>
               <Summary
                 evidence={solo ? undefined : evidence}
+                paid={paid}
                 teamList={teamList}
                 e={{
                   ...d,
@@ -517,12 +554,16 @@ export function Registration({
                 }}
               />
               {solo ? (
-                <ReceiptInput
-                  key={proofKey(leader(d))}
-                  person={leader(d)}
-                  values={evidence}
-                  set={attach}
-                />
+                paid.has(enrollment(leader(d).id)) ? (
+                  <SavedReceipt />
+                ) : (
+                  <ReceiptInput
+                    key={proofKey(leader(d))}
+                    person={leader(d)}
+                    values={evidence}
+                    set={attach}
+                  />
+                )
               ) : (
                 <p className="hint">
                   {participants(d).length} individual payments · Receipts are saved privately on

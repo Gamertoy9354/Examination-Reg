@@ -62,9 +62,29 @@ test('identity-bound receipts immediately confirm rosters and photo access is is
   const code = entry.fees[0].code
   await register(draft('sport-6', 'ST2'), { code }, 400)
   await register(draft('sport-6', 'ST2'), await stage(), 409)
-  await register(draft('sport-6', 'ST1', 'Other Student'), { code }, 400)
+  const saved = async (ids: unknown, status = 200) =>
+    (await call('savedReceipts', { ids }, '', status)).json()
+  assert.deepEqual(await saved(['st-1', 'ST/1', 'ST2', '']), { saved: ['ST1'] })
+  await saved('ST1', 400)
+  await saved(Array(122).fill('ST1'), 400)
   await register(draft('sport-5', 'ST-1'), { code }, 409)
-  const second = await (await register(draft('sport-6'), { code })).json()
+  // The same enrollment reuses its receipt without an upload or a code.
+  const second = await (
+    await call('register', { draft: draft('sport-6'), revision: 1, proofs: [null] })
+  ).json()
+  assert.ok(confirmed(second))
+  // A fresh photo of the receipt must not block the student or be stored twice.
+  const retake = await stage(
+    (
+      await sharp({ create: { width: 44, height: 50, channels: 3, background: 'blue' } })
+        .png()
+        .toBuffer()
+    ).toString('base64'),
+  )
+  const third = await (await register(draft('sport-9', 'ST-1', 'Riya S'), retake)).json()
+  assert.ok(confirmed(third))
+  assert.equal(third.fees[0].name, 'Riya S')
+  assert.equal(await db.file(retake.upload, 'receipt'), undefined)
   const office = async () => (await call('office', {}, admin)).json()
   const file = (await office()).fees[0].file
   await call('receipt', { file }, '', 401)
@@ -83,6 +103,7 @@ test('identity-bound receipts immediately confirm rosters and photo access is is
   assert.ok(confirmed(await (await call('status', key)).json()))
   const current = await manifest(entry.id)
   assert.deepEqual(current, await manifest(second.id))
+  assert.deepEqual(current, await manifest(third.id))
   assert.equal(current[0].file, next)
   assert.equal(current[0].mime, 'image/jpeg')
   assert.ok(!JSON.stringify(current).includes(code))

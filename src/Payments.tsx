@@ -50,7 +50,8 @@ export function FeeNotice() {
           Every student, including captains and reserves, must pay ₹200 individually on the ERP
           under <b>Event Registration → Sports Carnival</b>. Attach a separate receipt (PDF, PNG,
           JPEG or JPG) for each person. Registration is confirmed immediately on submission. Already
-          registered for another sport? Reuse that student’s receipt or private payment code.
+          registered for another sport? Enter the same enrollment number and the saved receipt is
+          used automatically.
         </p>
       </div>
     </aside>
@@ -147,6 +148,19 @@ export function ReceiptInput({
             : value
               ? 'Saved privately when you submit the registration.'
               : 'PDF up to 2 MB, PNG, JPG or JPEG. Use this student’s own receipt.'}
+      </small>
+    </div>
+  )
+}
+export function SavedReceipt() {
+  return (
+    <div className="proof-row member-proof" role="status">
+      <strong className="row">
+        <CheckCircle2 size={18} /> ERP fee receipt already saved
+      </strong>
+      <small>
+        This enrollment number has a receipt from an earlier registration. It is used automatically,
+        so there is nothing to upload.
       </small>
     </div>
   )

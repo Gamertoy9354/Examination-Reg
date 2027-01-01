@@ -31,8 +31,13 @@ export function equal(a: string, b: string) {
 }
 export const hash = (v: Buffer | string) => createHash('sha256').update(v).digest('hex')
 export const random = () => randomBytes(24).toString('base64url')
-export const studentName = (s: string) =>
-  s.normalize('NFKC').trim().replace(/\s+/g, ' ').toUpperCase()
+// Report only which of the supplied enrollments have a receipt, never whose it is.
+export function savedReceipts(ids: unknown, office: Office) {
+  const list = z.array(z.string().max(40)).max(121).safeParse(ids)
+  assert(list.success, 'Check the enrollment numbers.')
+  const paid = new Set(office.fees.map((f) => enrollment(f.id)))
+  return [...new Set(list.data.map((id) => enrollment(id.trim())))].filter((id) => paid.has(id))
+}
 export async function upload(value: unknown, photo = false): Promise<StoredFile> {
   assert(
     typeof value === 'string' && value.length <= 4050000 && /^[a-zA-Z0-9+/]+={0,2}$/.test(value),
@@ -80,8 +85,6 @@ const proof = z.object({
     .optional(),
   code: z.string().trim().max(60).optional(),
 })
-const same = (f: Payment, p: Person) =>
-  enrollment(f.id) === enrollment(p.id) && studentName(f.name) === studentName(p.name)
 export function teamReceipts(entry: Entry, office: Office): ReceiptRecord[] {
   const byCode = new Map(office.fees.map((f) => [f.code, f]))
   return participants(entry).map((person, index) => {
@@ -97,28 +100,23 @@ export function teamReceipts(entry: Entry, office: Office): ReceiptRecord[] {
 }
 async function attach(p: Person, value: unknown, o: Office, files: Files) {
   const result = proof.safeParse(value)
-  const message = p.name + ' — attach your ERP receipt or use your private payment code.'
-  assert(result.success, message)
-  const { upload, code } = result.data
   const active = o.fees.findLast((f) => enrollment(f.id) === enrollment(p.id))
-  if (!upload) {
-    assert(active && same(active, p) && code && equal(active.code, code.toUpperCase()), message)
+  if (active) {
+    // One receipt covers every sport, so a second upload for the same enrollment is not needed.
+    const extra = result.data?.upload
+    if (extra && (await files.claim(extra))) await files.remove(extra)
     return active
   }
+  const upload = result.data?.upload
+  assert(upload, p.name + ' — attach your ERP receipt. None is saved for this enrollment number.')
   const bytes = await files.claim(upload)
   assert(bytes, p.name + ' — please reattach the receipt. The upload expired or was already used.')
   const digest = hash(bytes)
-  const existing = o.fees.findLast((f) => f.hash === digest)
-  if (existing || active) {
-    assert(
-      existing && existing === active && same(existing, p),
-      p.name +
-        ' — receipt or enrollment already in use. Use the original receipt, private payment code or contact the organizers.',
-      409,
-    )
-    await files.remove(upload)
-    return existing
-  }
+  assert(
+    !o.fees.some((f) => f.hash === digest),
+    p.name + ' — this receipt is already saved for another student. Attach your own receipt.',
+    409,
+  )
   const data = {
     file: upload,
     hash: digest,
@@ -138,11 +136,13 @@ async function attach(p: Person, value: unknown, o: Office, files: Files) {
 }
 export function view(e: Entry, o: Office, student = false): Entry {
   const { feeKeys, access, ...entry } = e
-  const fees: StudentFee[] = (feeKeys || []).map((k) => {
+  const people = participants(e)
+  const fees: StudentFee[] = (feeKeys || []).map((k, i) => {
     const f = o.fees.find((f) => f.code === k)!
     return {
       id: f.id,
-      name: f.name,
+      // A reused receipt must not reveal the name on it to whoever submitted this roster.
+      name: (student && people[i]?.name) || f.name,
       status: 'received',
       code: student ? f.code : '',
     }
@@ -159,7 +159,7 @@ export async function registerFees(
   const people = participants(e)
   assert(
     Array.isArray(proofs) && proofs.length === people.length,
-    'Every participant needs a ₹200 ERP receipt or private payment code.',
+    'Every participant needs a ₹200 ERP receipt.',
   )
   e.feeKeys = []
   // Only an admin edit can retain a receipt, and only for the original enrollment.

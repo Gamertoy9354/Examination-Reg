@@ -24,6 +24,7 @@ import {
   random,
   registerFees,
   Rejection,
+  savedReceipts,
   teamReceipts,
   upload,
   view,
@@ -235,6 +236,10 @@ export function handler(db: Store, secret: string, local = false) {
           return {}
         })
         return send({ upload: f.id })
+      }
+      if (b.action === 'savedReceipts') {
+        limit('saved', 300)
+        return send({ saved: savedReceipts(b.ids, await db.office()) })
       }
       if (b.action === 'status') {
         limit('status', 90)
