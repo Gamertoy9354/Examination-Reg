@@ -34,6 +34,10 @@ export const emptyOffice = (): Office => ({
   cancelled: [],
 })
 export type StoredFile = { id: string; kind: 'photo' | 'stage'; mime: string; bytes: Buffer }
+export type Payments = Pick<Office, 'fees' | 'cancelled'>
+const maxFiles = 350000000
+const maxStaged = 80000000
+const maxStagedPerSource = 40000000
 export type Files = {
   put(file: StoredFile): Promise<void>
   claim(id: string): Promise<Buffer | undefined>
@@ -41,6 +45,15 @@ export type Files = {
 }
 export interface Store {
   office(): Promise<Office>
+  // Parts of the office record, so public requests never load every payment.
+  part<K extends 'photos' | 'logins'>(key: K): Promise<Office[K]>
+  payments(codes: string[]): Promise<Payments>
+  paid(ids: string[]): Promise<string[]>
+  // Saves an upload that a registration can claim. The source identifies the sender's network.
+  stage(file: StoredFile, source: string): Promise<void>
+  // Counts one attempt and answers whether it is within the limit, across every instance.
+  attempt(key: string, max: number, seconds: number): Promise<boolean>
+  forgive(key: string): Promise<void>
   entry(id: string): Promise<Entry | undefined>
   file(id: string, kind: 'photo' | 'receipt'): Promise<{ bytes: Buffer; mime: string } | undefined>
   read(): Promise<State>
@@ -51,7 +64,7 @@ export interface Store {
   changed(since: number): Promise<{
     state: State
     entries: Entry[]
-    office: Pick<Office, 'fees' | 'cancelled'>
+    office: Payments
   }>
   write(
     fn: (
@@ -200,8 +213,8 @@ export function database(url: string): Store {
       const [schema] = await sql`
         select count(*)::int as tables from pg_catalog.pg_class
         where relnamespace = to_regnamespace('sports_week') and relkind = 'r' and relrowsecurity
-          and relname in ('settings', 'registrations', 'office', 'files')`
-      if (schema.tables !== 4) return false
+          and relname in ('settings', 'registrations', 'office', 'files', 'limits')`
+      if (schema.tables !== 5) return false
       const [row] = await sql`select (coalesce((data->>'formVersion')::int,0) >= ${formVersion}
           and data#>>'{config,event}' <> 'Kaushalya' and data#>>'{config,title}' <> 'Sports Week 2026'
           and exists(select 1 from sports_week.office where id=1)) as latest
@@ -216,6 +229,10 @@ export function database(url: string): Store {
         await sql`create schema if not exists sports_week`
         await sql`create table if not exists sports_week.office(id integer primary key check(id=1),data jsonb not null)`
         await sql`create table if not exists sports_week.files(id text primary key, kind text not null, mime text not null, bytes bytea not null, created timestamptz not null default now())`
+        // Added later: who sent an unclaimed upload, and attempts at passwords.
+        await sql`alter table sports_week.files add column if not exists source text`
+        await sql`create table if not exists sports_week.limits(key text primary key, n integer not null, until timestamptz not null)`
+        await sql`alter table sports_week.limits enable row level security`
         await sql`alter table sports_week.office enable row level security`
         await sql`alter table sports_week.files enable row level security`
         await sql`insert into sports_week.office values(1,${sql.json(emptyOffice())}) on conflict do nothing`
@@ -258,7 +275,89 @@ export function database(url: string): Store {
       ready = undefined
       throw e
     }))
+  const payments = async (sql: postgres.Sql, codes: string[]) =>
+    (
+      await sql<Payments[]>`
+        select data->'cancelled' as cancelled, (
+          select coalesce(jsonb_agg(f),'[]') from jsonb_array_elements(data->'fees') f
+          where f->>'code' = any(${codes.filter(Boolean)}::text[])
+        ) as fees from sports_week.office where id=1`
+    )[0]
   return {
+    async part(key) {
+      await setup()
+      return read(
+        async (sql) =>
+          (await sql`select data->${key}::text as part from sports_week.office where id=1`)[0].part,
+      )
+    },
+    async payments(codes) {
+      await setup()
+      return read((sql) => payments(sql, codes))
+    },
+    async paid(ids) {
+      await setup()
+      return read(async (sql) =>
+        (
+          await sql`select distinct upper(translate(f->>'id','-/','')) as id
+            from sports_week.office, jsonb_array_elements(data->'fees') f
+            where upper(translate(f->>'id','-/','')) = any(${ids}::text[])`
+        ).map((r) => r.id),
+      )
+    },
+    async stage({ id, mime, bytes }, source) {
+      await setup()
+      await writing((sql) =>
+        sql.begin(async (tx) => {
+          await tx`select set_config('lock_timeout','15s',true), pg_advisory_xact_lock(21043002)`
+          await tx`delete from sports_week.files where kind='stage' and created < now()-interval '2 hours'`
+          // A network that sends too much replaces its own oldest uploads, not anyone else's.
+          await tx`delete from sports_week.files where id in (
+            select id from (
+              select id, sum(octet_length(bytes)) over (order by created desc, id) as kept
+              from sports_week.files where kind='stage' and source=${source}
+            ) f where kept > ${maxStagedPerSource - bytes.length})`
+          const usage = async () =>
+            (
+              await tx`select coalesce(sum(octet_length(bytes)),0)::int as used,
+                coalesce(sum(octet_length(bytes)) filter(where kind='stage'),0)::int as staged from sports_week.files`
+            )[0]
+          let quota = await usage()
+          const excess = Math.max(
+            quota.staged + bytes.length - maxStaged,
+            quota.used + bytes.length - maxFiles,
+          )
+          if (excess > 0 && quota.staged) {
+            // Make room from whichever network is holding the most.
+            await tx`delete from sports_week.files where id in (
+              select id from (
+                select id, sum(octet_length(bytes)) over (order by created, id) - octet_length(bytes) as freed
+                from sports_week.files where kind='stage' and source is not distinct from (
+                  select source from sports_week.files where kind='stage'
+                  group by source order by sum(octet_length(bytes)) desc limit 1)
+              ) f where freed < ${excess})`
+            quota = await usage()
+          }
+          if (quota.used + bytes.length > maxFiles || quota.staged + bytes.length > maxStaged)
+            throw new StorageFull()
+          await tx`insert into sports_week.files(id,kind,mime,bytes,source) values(${id},'stage',${mime},${bytes},${source})`
+        }),
+      )
+    },
+    async attempt(key, max, seconds) {
+      await setup()
+      return writing(async (sql) => {
+        await sql`delete from sports_week.limits where until < now()`
+        const [row] = await sql`insert into sports_week.limits as l (key,n,until)
+          values(${key},1,now()+make_interval(secs => ${seconds}))
+          on conflict(key) do update set n=l.n+1 returning n`
+        return row.n <= max
+      })
+    },
+    async forgive(key) {
+      await setup()
+      await writing((sql) => sql`delete from sports_week.limits where key=${key}`)
+    },
     async office() {
       await setup()
       return read(
@@ -317,13 +416,8 @@ export function database(url: string): Store {
           await sql`select data from sports_week.registrations where (data->>'seq')::int > ${since}
             order by (data->>'seq')::int limit ${pageSize}`
         ).map((r) => r.data)
-        const keys = entries.flatMap((e) => e.feeKeys || []).filter(Boolean)
-        const [office] = await sql<Pick<Office, 'fees' | 'cancelled'>[]>`
-          select data->'cancelled' as cancelled, (
-            select coalesce(jsonb_agg(f),'[]') from jsonb_array_elements(data->'fees') f
-            where f->>'code' = any(${keys}::text[])
-          ) as fees from sports_week.office where id=1`
-        return { state, entries, office }
+        const codes = entries.flatMap((e) => e.feeKeys || [])
+        return { state, entries, office: await payments(sql, codes) }
       })
     },
     async write(fn) {
@@ -351,12 +445,8 @@ export function database(url: string): Store {
               async put({ id, kind, mime, bytes }) {
                 await tx`delete from sports_week.files where kind='stage' and created < now()-interval '2 hours'`
                 const [quota] =
-                  await tx`select coalesce(sum(octet_length(bytes)),0)::int as used,coalesce(sum(octet_length(bytes)) filter(where kind='stage'),0)::int as staged from sports_week.files`
-                if (
-                  quota.used + bytes.length > 350000000 ||
-                  (kind === 'stage' && quota.staged + bytes.length > 60000000)
-                )
-                  throw new StorageFull()
+                  await tx`select coalesce(sum(octet_length(bytes)),0)::int as used from sports_week.files`
+                if (quota.used + bytes.length > maxFiles) throw new StorageFull()
                 await tx`insert into sports_week.files(id,kind,mime,bytes) values(${id},${kind},${mime},${bytes})`
               },
               async claim(id) {

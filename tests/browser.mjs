@@ -15,7 +15,10 @@ process.env.SUPABASE_DB_URL = ''
 process.env.POSTGRES_URL = ''
 process.env.DATABASE_URL = process.env.SW_TEST_DATABASE_URL || ''
 process.env.ADMIN_PASSWORD = 'testing-only-admin'
-const app = await createServer({ server: { host: '127.0.0.1' } })
+// SW_BUILT runs the same checks on the production build with its security headers.
+const app = process.env.SW_BUILT
+  ? await (await import('./built.mjs')).builtServer(5330)
+  : await createServer({ server: { host: '127.0.0.1' } })
 await app.listen()
 const browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || 'chrome' })
 const page = await browser.newPage({ viewport: { width: 1280, height: 920 } })
@@ -42,6 +45,12 @@ const attach = async (n) => {
       .setInputFiles({ name: 'sample-' + i + '.png', mimeType: 'image/png', buffer: await png() })
 }
 const errors = []
+page.on('console', (m) => {
+  if (/content security policy/i.test(m.text())) {
+    console.error(m.text())
+    errors.push(m.text())
+  }
+})
 page.on('pageerror', (e) => {
   errors.push(e)
   console.error(e)

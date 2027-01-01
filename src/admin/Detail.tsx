@@ -165,7 +165,7 @@ export function Detail({
             </a>
           )}
           {email && (
-            <a className="secondary" href={'mailto:' + email}>
+            <a className="secondary" href={'mailto:' + encodeURIComponent(email).replace('%40', '@')}>
               <Mail size={16} /> {email}
             </a>
           )}

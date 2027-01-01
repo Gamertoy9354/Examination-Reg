@@ -1,6 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { inflateSync } from 'node:zlib'
 import sharp from 'sharp'
-import { PDFDocument } from 'pdf-lib'
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFStream, type PDFObject } from 'pdf-lib'
 import { z } from 'zod'
 import {
   enrollment,
@@ -12,7 +13,7 @@ import {
   type ReceiptRecord,
   type StudentFee,
 } from '../src/domain.js'
-import type { Files, Office, StoredFile } from './store.js'
+import type { Files, Office, Payments, StoredFile } from './store.js'
 
 export class Rejection extends Error {
   constructor(
@@ -32,12 +33,59 @@ export function equal(a: string, b: string) {
 }
 export const hash = (v: Buffer | string) => createHash('sha256').update(v).digest('hex')
 export const random = () => randomBytes(24).toString('base64url')
-// Report only which of the supplied enrollments have a receipt, never whose it is.
-export function savedReceipts(ids: unknown, office: Office) {
+// A home connection or phone owns a whole IPv6 /64, so count those addresses as one.
+export function network(ip: string) {
+  const v4 = /(?:\d{1,3}\.){3}\d{1,3}$/.exec(ip)
+  if (v4) return v4[0]
+  const [head, tail] = ip.toLowerCase().split('::')
+  const start = head.split(':').filter(Boolean)
+  const end = tail?.split(':').filter(Boolean) || []
+  if (tail !== undefined) start.push(...Array(Math.max(0, 8 - start.length - end.length)).fill('0'))
+  return [...start, ...end]
+    .slice(0, 4)
+    .map((v) => v.replace(/^0+(?=.)/, ''))
+    .join(':')
+}
+// The caller looks these up, and reports only which have a receipt, never whose it is.
+export function enrollments(ids: unknown) {
   const list = z.array(z.string().max(40)).max(121).safeParse(ids)
   assert(list.success, 'Check the enrollment numbers.')
-  const paid = new Set(office.fees.map((f) => enrollment(f.id)))
-  return [...new Set(list.data.map((id) => enrollment(id.trim())))].filter((id) => paid.has(id))
+  return [...new Set(list.data.map((id) => enrollment(id.trim())))].filter(Boolean)
+}
+// Compressed objects are unpacked in full while a PDF loads, so measure them first.
+function checkPacked(input: Buffer) {
+  let left = 30000000
+  const text = input.toString('latin1')
+  for (const match of text.matchAll(/stream\r?\n/g)) {
+    if (text.slice(match.index - 3, match.index) === 'end') continue
+    const before = text.slice(Math.max(0, match.index - 4000), match.index)
+    const dict = before
+      .slice(before.lastIndexOf('obj') + 3)
+      .replace(/#([0-9a-f]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+    if (!/\/(ObjStm|XRef)\b/.test(dict)) continue
+    const filters = dict.match(/\/\w*(?:Decode|Crypt)\b/g) || []
+    assert(filters.length < 2 && !filters.some((f) => f !== '/FlateDecode'), 'Unsupported PDF.')
+    if (filters.length)
+      left -= inflateSync(input.subarray(match.index + match[0].length), {
+        maxOutputLength: left,
+      }).length
+    assert(left > 0, 'The PDF is too large.')
+  }
+}
+// Look inside compressed objects and disguised names, which a text search cannot see.
+function scripted(doc: PDFDocument) {
+  const name = (v?: PDFObject) => (v instanceof PDFName ? v.asString().slice(1) : '')
+  const queue = doc.context.enumerateIndirectObjects().map(([, value]) => value)
+  for (let value = queue.pop(); value; value = queue.pop()) {
+    if (value instanceof PDFArray) queue.push(...value.asArray())
+    const dict = value instanceof PDFStream ? value.dict : value
+    if (!(dict instanceof PDFDict)) continue
+    for (const [key, child] of dict.entries()) {
+      if (['JavaScript', 'JS', 'EmbeddedFiles'].includes(name(key))) return true
+      if (['JavaScript', 'Launch', 'RichMedia'].includes(name(child))) return true
+      queue.push(child)
+    }
+  }
 }
 export async function upload(value: unknown, photo = false): Promise<StoredFile> {
   assert(
@@ -49,6 +97,7 @@ export async function upload(value: unknown, photo = false): Promise<StoredFile>
   if (!photo && input.subarray(0, 5).toString() === '%PDF-') {
     assert(input.length <= 2000000, 'PDF receipts must be 2 MB or smaller.')
     try {
+      checkPacked(input)
       const doc = await PDFDocument.load(input, { updateMetadata: false })
       assert(doc.getPageCount() > 0 && doc.getPageCount() <= 10, 'Invalid receipt length.')
       assert(
@@ -57,6 +106,7 @@ export async function upload(value: unknown, photo = false): Promise<StoredFile>
         ),
         'Interactive files are not supported.',
       )
+      assert(!scripted(doc), 'Interactive files are not supported.')
     } catch {
       throw new Rejection('Choose a readable, non-interactive PDF of at most 10 pages.')
     }
@@ -87,7 +137,7 @@ const proof = z.object({
   code: z.string().trim().max(60).optional(),
 })
 // Lists the saved receipts in roster order. Students exempt from the fee may have none.
-export function teamReceipts(entry: Entry, office: Office): ReceiptRecord[] {
+export function teamReceipts(entry: Entry, office: Payments): ReceiptRecord[] {
   const byCode = new Map(office.fees.map((f) => [f.code, f]))
   return participants(entry).flatMap((person, index) => {
     const key = entry.feeKeys?.[index]
@@ -138,7 +188,7 @@ async function attach(p: Person, value: unknown, o: Office, files: Files) {
   o.fees.push(fee)
   return fee
 }
-export function view(e: Entry, o: Pick<Office, 'fees' | 'cancelled'>, student = false): Entry {
+export function view(e: Entry, o: Payments, student = false): Entry {
   const { feeKeys, access, ...entry } = e
   const people = participants(e)
   const fees: StudentFee[] = (feeKeys || []).flatMap((k, i) => {

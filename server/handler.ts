@@ -11,6 +11,7 @@ import {
   participants,
   customShirt,
   shirtText,
+  visible,
   leader,
   type Sport,
   type Draft,
@@ -19,12 +20,13 @@ import {
 import { students, type Store, pageSize, StorageFull } from './store.js'
 import {
   assert,
+  enrollments,
   equal,
   hash,
+  network,
   random,
   registerFees,
   Rejection,
-  savedReceipts,
   teamReceipts,
   upload,
   view,
@@ -132,8 +134,10 @@ export function handler(db: Store, secret: string, local = false) {
           (local ? '' : '; Secure'),
       )
     try {
-      const ip = String(req.headers['x-vercel-forwarded-for'] || req.socket.remoteAddress)
-      function limit(kind: string, max: number) {
+      // Vercel sets this header itself and discards any value sent by the visitor.
+      const ip = network(String(req.headers['x-vercel-forwarded-for'] || req.socket.remoteAddress))
+      const source = mac('network:' + ip)
+      function limit(kind: string, max: number, cost = 1) {
         if (Date.now() > nextReset) {
           failed.clear()
           nextReset = Date.now() + 60000
@@ -141,13 +145,27 @@ export function handler(db: Store, secret: string, local = false) {
         const k = kind + ip
         const n = failed.get(k) || 0
         assert(n < max, 'Too many attempts. Try again in a minute.', 429)
-        failed.set(k, n + 1)
+        failed.set(k, n + cost)
+      }
+      // Instances do not share memory, so password attempts are also counted in the database.
+      async function guard(kind: string) {
+        limit(kind, 10)
+        assert(
+          await db.attempt(kind + ':' + source, 20, 600),
+          'Too many attempts. Try again in ten minutes.',
+          429,
+        )
+      }
+      async function passed(kind: string) {
+        failed.delete(kind + ip)
+        await db.forgive(kind + ':' + source)
       }
       function binary(f: { bytes: Buffer; mime: string }, photo = false) {
         res.setHeader('X-Content-Type-Options', 'nosniff')
         res.setHeader('Content-Type', f.mime)
         res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox")
-        if (photo) res.setHeader('Cache-Control', 'public,max-age=120')
+        // Vercel's cache answers repeat views, so a popular album does not reach the database.
+        if (photo) res.setHeader('Cache-Control', 'public,max-age=120,s-maxage=600')
         else
           res.setHeader(
             'Content-Disposition',
@@ -167,19 +185,20 @@ export function handler(db: Store, secret: string, local = false) {
       assert(req.method === 'POST', 'POST required.', 405)
       const b = await body(req)
       if (b.action === 'photos') {
-        const visible = new Set(
+        const shown = new Set(
           (await db.read()).config.sports.filter((s) => !s.hidden).map((s) => s.id),
         )
         return send(
-          (await db.office()).photos.filter(
-            (p) => visible.has(p.sportId) && (b.sportId === undefined || p.sportId === b.sportId),
+          (await db.part('photos')).filter(
+            (p) => shown.has(p.sportId) && (b.sportId === undefined || p.sportId === b.sportId),
           ),
         )
       }
       if (b.action === 'photoLogin') {
-        limit('photos', 10)
+        await guard('photos')
         const sport = String(b.sportId)
-        const pass = (await db.office()).logins[sport]
+        const logins = await db.part('logins')
+        const pass = Object.hasOwn(logins, sport) && logins[sport]
         assert(
           typeof pass === 'string' &&
             typeof b.password === 'string' &&
@@ -187,7 +206,7 @@ export function handler(db: Store, secret: string, local = false) {
           'Invalid sport or password.',
           401,
         )
-        failed.delete('photos' + ip)
+        await passed('photos')
         const token = sport + '.' + (Date.now() + 28800000)
         cookie(token + '.' + mac('photo:' + pass + token), 'sw_photo')
         return send({ sport })
@@ -206,7 +225,7 @@ export function handler(db: Store, secret: string, local = false) {
           Number(time) > Date.now() &&
           !!sig &&
           equal(sig, mac('photo:' + pass + sport + '.' + time))
-        assert(authorized((await db.office()).logins[sport]), 'Sign in for this sport.', 403)
+        assert(authorized((await db.part('logins'))[sport]), 'Sign in for this sport.', 403)
         const f = await upload(b.data, true)
         await db.write(async (state, _, o, files) => {
           assert(
@@ -223,7 +242,7 @@ export function handler(db: Store, secret: string, local = false) {
           o.photos.unshift({
             id: f.id,
             sportId: sport,
-            caption: String(b.caption || '')
+            caption: visible(String(b.caption || ''))
               .trim()
               .slice(0, 100),
             size: f.bytes.length,
@@ -235,15 +254,14 @@ export function handler(db: Store, secret: string, local = false) {
       if (b.action === 'stage') {
         limit('uploads', 100)
         const f = await upload(b.data)
-        await db.write(async (_s, _m, _o, files) => {
-          await files.put(f)
-          return {}
-        })
+        await db.stage(f, source)
         return send({ upload: f.id })
       }
       if (b.action === 'savedReceipts') {
         limit('saved', 300)
-        return send({ saved: savedReceipts(b.ids, await db.office()) })
+        const ids = enrollments(b.ids)
+        limit('enrollments', 3000, Math.max(ids.length, Array.isArray(b.ids) ? b.ids.length : 0))
+        return send({ saved: ids.length ? await db.paid(ids) : [] })
       }
       if (b.action === 'status') {
         limit('status', 90)
@@ -256,7 +274,7 @@ export function handler(db: Store, secret: string, local = false) {
           'Check your private registration link.',
           404,
         )
-        return send(view(entry, await db.office(), true))
+        return send(view(entry, await db.payments(entry.feeKeys || []), true))
       }
       if (b.action === 'catalog') {
         const s = await db.read()
@@ -329,7 +347,7 @@ export function handler(db: Store, secret: string, local = false) {
         return send({})
       }
       if (b.action === 'login') {
-        limit('admin', 8)
+        await guard('admin')
         assert(
           secret &&
             typeof b.password === 'string' &&
@@ -337,9 +355,9 @@ export function handler(db: Store, secret: string, local = false) {
           'Incorrect admin password.',
           401,
         )
-        failed.delete('admin' + ip)
+        await passed('admin')
         const until = String(Date.now() + 28800000)
-        cookie(until + '.' + mac('admin:' + (await db.office()).signingKey + until))
+        cookie(until + '.' + mac('admin:' + (await db.pulse()).signingKey + until))
         return send({})
       }
       const [time, sig] = (
@@ -429,7 +447,7 @@ export function handler(db: Store, secret: string, local = false) {
         const entry = await db.entry(String(b.id))
         assert(entry && !entry.deleted, 'Registration unavailable.', 404)
         if (b.version !== undefined) checkVersion(entry, b.version)
-        return send(teamReceipts(entry, await db.office()))
+        return send(teamReceipts(entry, await db.payments(entry.feeKeys || [])))
       }
       if (b.action === 'receipt') {
         const file = await db.file(String(b.file), 'receipt')
@@ -438,7 +456,7 @@ export function handler(db: Store, secret: string, local = false) {
       }
       if (b.action === 'page') {
         const entries = await db.page(typeof b.before === 'string' ? b.before : '')
-        const office = await db.office()
+        const office = await db.payments(entries.flatMap((e) => e.feeKeys || []))
         return send({
           entries: entries.map((e) => view(displayedEntry(e), office)),
           next: entries.length === pageSize ? entries.at(-1)?.id : '',

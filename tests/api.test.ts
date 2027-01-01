@@ -109,7 +109,7 @@ test('private data, competing submissions, normalized enrollment, stale forms an
       const [flags] = await sql`
         select count(*)::int as protected from pg_class
         where relnamespace=to_regnamespace('sports_week') and relkind='r' and relrowsecurity`
-      assert.equal(flags.protected, 4)
+      assert.equal(flags.protected, 5)
       const [row] = await sql`select sport, division, captain from sports_week.registrations`
       assert.deepEqual([row.sport, row.division, row.captain], ['Chess', 'Girls', 'Test'])
     } finally {

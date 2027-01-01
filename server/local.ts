@@ -12,7 +12,7 @@ import {
   type Store,
   type State,
 } from './store.js'
-import type { Entry } from '../src/domain.js'
+import { enrollment, type Entry } from '../src/domain.js'
 // Dev-only, single-process persistence outside Vite's web root.
 export function localStore(dir = join(homedir(), '.kaushalya-dev')): Store {
   mkdirSync(dir, { recursive: true })
@@ -44,7 +44,38 @@ export function localStore(dir = join(homedir(), '.kaushalya-dev')): Store {
     save(existing)
   }
   let queue = Promise.resolve()
+  const attempts = new Map<string, { n: number; until: number }>()
+  const payments = (office: Office, codes: string[]) => ({
+    cancelled: office.cancelled,
+    fees: office.fees.filter((f) => codes.includes(f.code)),
+  })
   return {
+    async part(key) {
+      return read().office[key]
+    },
+    async payments(codes) {
+      return payments(read().office, codes)
+    },
+    async paid(ids) {
+      const saved = new Set(read().office.fees.map((f) => enrollment(f.id)))
+      return ids.filter((id) => saved.has(id))
+    },
+    stage(file) {
+      return this.write(async (_s, _m, _o, files) => {
+        await files.put(file)
+        return {}
+      })
+    },
+    async attempt(key, max, seconds) {
+      const old = attempts.get(key)
+      const now = old && old.until > Date.now() ? old : { n: 0, until: Date.now() + seconds * 1000 }
+      now.n++
+      attempts.set(key, now)
+      return now.n <= max
+    },
+    async forgive(key) {
+      attempts.delete(key)
+    },
     async office() {
       return read().office
     },
@@ -74,11 +105,13 @@ export function localStore(dir = join(homedir(), '.kaushalya-dev')): Store {
         .filter((e) => (e.seq || 0) > since)
         .sort((a, b) => a.seq! - b.seq!)
         .slice(0, pageSize)
-      const keys = new Set(entries.flatMap((e) => e.feeKeys || []))
       return {
         state,
         entries,
-        office: { ...office, fees: office.fees.filter((f) => keys.has(f.code)) },
+        office: payments(
+          office,
+          entries.flatMap((e) => e.feeKeys || []),
+        ),
       }
     },
     write(fn) {

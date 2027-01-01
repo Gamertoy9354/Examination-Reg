@@ -32,7 +32,7 @@ To test Supabase locally, copy `.env.example` to `.env.local`, supply a **test p
 | Variable | Value |
 | --- | --- |
 | `DATABASE_URL` | The Supabase transaction pooler URI. Example format below. |
-| `ADMIN_PASSWORD` | Minimum 4 characters. Use a longer, unique random password for production to protect student data. Rotation invalidates signed sessions. |
+| `ADMIN_PASSWORD` | Use at least 12 random characters that are not used anywhere else. The server refuses fewer than 4. Changing it signs every organizer out. |
 
 ```text
 postgresql://postgres.PROJECT_REF:ENCODED_PASSWORD@aws-INDEX-REGION.pooler.supabase.com:6543/postgres
@@ -46,7 +46,7 @@ The design targets a small non-commercial event within free allowances. Check [V
 
 In **Table Editor**, select the `sports_week` schema. The single row in `settings` stores the catalog, registration counts and configuration revision. The `registrations` table contains one row per submission with the full roster under `data`. Generated columns show the captain, sport, category (stored as `division`) and team. Use the web admin to change settings so validation and counters remain consistent.
 
-The private schema also contains `office` for payment and contributor metadata and `files` for uploads. All four tables have row-level security enabled. Keep this schema outside the Data API's exposed schemas. Student access goes through the Vercel function. It validates the submission, checks existing enrollments and capacity, and commits the roster, payment associations and count in one database transaction. The admin session protects reporting and changes to the catalog. PDFs are generated on demand and do not require a public bucket.
+The private schema also contains `office` for payment and contributor metadata and `files` for uploads, and `limits` counts password attempts. All five tables have row-level security enabled. Keep this schema outside the Data API's exposed schemas. Student access goes through the Vercel function. It validates the submission, checks existing enrollments and capacity, and commits the roster, payment associations and count in one database transaction. The admin session protects reporting and changes to the catalog. PDFs are generated on demand and do not require a public bucket.
 
 The backend disables prepared statements for transaction pooling and verifies the pooler's hostname and certificate with the [Supabase public CA](https://supabase.com/docs/guides/platform/ssl-enforcement) bundled in `server/supabase-ca.ts`. Update this public trust anchor when Supabase rotates its root. Keep the database password separate from the admin password.
 
@@ -105,8 +105,8 @@ Open a team or individual entry in **Admin → Registrations**. **Edit registrat
 - Every other participant, including reserves and any non-playing captain, pays ₹200 once via **ERP → Event Registration → Sports Carnival**. Cricket requires a receipt from each non-exempt student among the 11 players (including the captain) and 4 reserves. Keep Sports per student set to 0 for unlimited events. The captain attaches a PDF (up to 2 MB and 10 pages) or PNG/JPG/JPEG for each student. For later sports, enter the same enrollment number and the saved receipt is used automatically. Anyone who enters that number can reuse its receipt, so check rosters for unexpected names. Save the private status link and do not forward the entire team's link.
 - **Admin → Payments** lets organizers search, view and download receipts. Registration and PDF access are automatic once every participant has a saved receipt. The app does not check the amount, payer or transaction with ERP. All active registrations with complete receipts qualify, including previously pending or rejected submissions. Cancelled and deleted entries stay inactive. The same file cannot be credited to a different student.
 - **Admin → Photos** creates or rotates a sport's contributor password and removes photos. Send only that sport's password to its photographer. Use `/#upload` to sign in and publish. An account can upload only to its assigned sport. New photos appear on the homepage and at the top of that sport's registration page. Albums refresh on page load, when returning to the tab and every minute while visible. Password changes invalidate existing contributor sessions.
-- The server converts photos and image receipts to JPEG. Public photos and private receipts are separate file types. Unclaimed uploads expire after two hours and are removed on subsequent uploads. File storage is budgeted at 350 MB total, including up to 60 MB of temporary receipts. Albums allow 60 photos per sport. Monitor database usage and plan backups and retention with the college.
-- Admin and photo cookies last eight hours and use HttpOnly and SameSite Strict, plus Secure on Vercel. Login throttling is per running instance. Use a long random admin password. Treat payment codes, status links, exports and receipts as confidential. For a new season use a separate database to isolate payment and enrollment checks.
+- The server converts photos and image receipts to JPEG. Public photos and private receipts are separate file types. Unclaimed uploads expire after two hours and are removed on subsequent uploads. File storage is budgeted at 350 MB total, including up to 80 MB of temporary receipts. One network can hold 40 MB of them, after which its own oldest uploads are replaced. Albums allow 60 photos per sport. Monitor database usage and plan backups and retention with the college.
+- Admin and photo cookies last eight hours and use HttpOnly and SameSite Strict, plus Secure on Vercel. Password attempts are limited to 20 in ten minutes per network, counted in the database for all instances. Use a long random admin password. Treat payment codes, status links, exports and receipts as confidential. For a new season use a separate database to isolate payment and enrollment checks.
 
 ## Verification and layout
 
@@ -114,6 +114,7 @@ Open a team or individual entry in **Admin → Registrations**. **Edit registrat
 npm test
 npm run build
 npm run test:browser
+npm run test:built
 ```
 
 The browser smoke test uses installed Chrome through Playwright. It uses temporary data, exercises a cricket team, chess participant and admin-created sport, and saves sample PDFs under `output/pdf/`. For PostgreSQL testing, optionally set `SW_API_TEST_DATABASE_URL` for the API tests or `SW_TEST_DATABASE_URL` for the browser test. Each must point to a fresh, disposable test database. Tests insert records and change settings.

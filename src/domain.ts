@@ -1,4 +1,8 @@
 import { z } from 'zod'
+// Control characters cannot be stored, and direction overrides can make text read as something else.
+export const visible = (v: string) => v.replace(/[\p{Cc}\u202a-\u202e\u2066-\u2069\ufeff]/gu, ' ')
+const typed = (max: number, min = 0) =>
+  z.string().max(1000).transform(visible).pipe(z.string().trim().min(min).max(max))
 const label = z.string().trim().min(1).max(60)
 const key = z
   .string()
@@ -264,9 +268,9 @@ export function checkRules(s: Sport, d: Draft) {
     if (!ok[r.op]) return 'Rule not met for ' + describe(s, r)
   }
 }
-const answers = z.record(key, z.string().trim().max(120))
+const answers = z.record(key, typed(120))
 const person = z.object({
-  name: z.string().trim().min(1).max(90),
+  name: typed(90, 1),
   id: z
     .string()
     .trim()
@@ -276,7 +280,7 @@ const person = z.object({
 })
 export const draftSchema = z.object({
   sportId: key,
-  team: z.string().trim().max(90),
+  team: typed(90),
   division: label,
   leader: person.optional(),
   players: z.array(person).min(1).max(60),
@@ -305,7 +309,8 @@ function fieldError(fields: Field[], a: Values) {
     }
     if (
       (f.kind === 'choice' && !split(f.options).includes(v)) ||
-      (f.kind === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) ||
+      (f.kind === 'email' &&
+        !/^[^\s@?&%<>"(),:;\\[\]]+@[\p{L}\p{N}.-]+\.[\p{L}\p{N}-]+$/u.test(v)) ||
       (f.kind === 'number' && !Number.isFinite(+v)) ||
       (f.kind === 'tel' && (!/^\+?[0-9 ()-]{7,22}$/.test(v) || v.replace(/\D/g, '').length < 7))
     )
