@@ -25,7 +25,7 @@ import {
 import { makeSport } from './defaults'
 import { Registration, Summary } from './Registration'
 import { Editor } from './Editor'
-import { FeeQueue } from './Payments'
+import { Receipts } from './Payments'
 import { ManagePhotos } from './Photos'
 import { confirmed, registrationStatus, split, type Payment, type Photo } from './domain'
 function TeamReceipts({ entry, teamList }: { entry: Entry; teamList: boolean }) {
@@ -274,7 +274,7 @@ export default function Admin() {
         </div>
       )}
       {tab === 'Payments' ? (
-        <FeeQueue fees={office.fees} refresh={refresh} />
+        <Receipts fees={office.fees} />
       ) : tab === 'Photos' ? (
         <ManagePhotos {...office} sports={c.sports} refresh={refresh} />
       ) : tab === 'Registrations' ? (
@@ -384,39 +384,7 @@ export default function Admin() {
                   (e.fees.length > 1 || (sport && !individual(sport))) && (
                     <TeamReceipts entry={e} teamList={teamList} />
                   )}
-                {confirmed(e) ? (
-                  <Export config={c} entries={[e]} receipt />
-                ) : (
-                  !e.deleted &&
-                  !e.cancelled && (
-                    <>
-                      <p>
-                        {e.fees
-                          ?.filter((f) => f.status !== 'approved')
-                          .map((f) => f.name + ' · ' + f.status)
-                          .join(', ')}
-                      </p>
-                      <button
-                        className="danger"
-                        onClick={async () => {
-                          if (
-                            confirm(
-                              'Cancel this unconfirmed registration and release its roster slots?',
-                            )
-                          )
-                            try {
-                              await request('cancelPending', { id: e.id, version: e.version ?? 0 })
-                              await refresh()
-                            } catch (e) {
-                              fail((e as Error).message)
-                            }
-                        }}
-                      >
-                        Cancel unconfirmed registration
-                      </button>
-                    </>
-                  )
-                )}
+                {confirmed(e) && <Export config={c} entries={[e]} receipt />}
               </details>
             )
           })}

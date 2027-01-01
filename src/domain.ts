@@ -98,7 +98,7 @@ export type StudentFee = {
   id: string
   name: string
   code: string
-  status: 'pending' | 'approved' | 'rejected'
+  status: 'received' | 'pending' | 'approved' | 'rejected'
   reason?: string
 }
 export type Payment = StudentFee & {
@@ -122,17 +122,9 @@ export const confirmed = (e: Entry) =>
   !e.deleted &&
   !e.cancelled &&
   e.fees?.length === participants(e).length &&
-  e.fees.every((f) => f.status === 'approved')
+  participants(e).every((p, i) => enrollment(p.id) === enrollment(e.fees![i].id))
 export const registrationStatus = (e: Entry) =>
-  e.deleted
-    ? 'Deleted'
-    : e.cancelled
-      ? 'Cancelled'
-      : confirmed(e)
-        ? 'Confirmed'
-        : e.fees?.some((f) => f.status === 'rejected')
-          ? 'Receipt rejected'
-          : 'Pending verification'
+  e.deleted ? 'Deleted' : e.cancelled ? 'Cancelled' : confirmed(e) ? 'Confirmed' : 'Receipt missing'
 export type Catalog = { config: Config; revision: number; counts: Record<string, number> }
 export const split = (s: string) =>
   s

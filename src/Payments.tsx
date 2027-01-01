@@ -49,9 +49,8 @@ export function FeeNotice() {
         <p>
           Every student, including captains and reserves, must pay ₹200 individually on the ERP
           under <b>Event Registration → Sports Carnival</b>. Attach a separate receipt (PDF, PNG,
-          JPEG or JPG) for each person. The organizers must verify every payment before
-          confirmation. Already registered for another sport? Reuse that student’s receipt or
-          private payment code.
+          JPEG or JPG) for each person. Registration is confirmed immediately on submission. Already
+          registered for another sport? Reuse that student’s receipt or private payment code.
         </p>
       </div>
     </aside>
@@ -184,21 +183,13 @@ export function Status({ config, route }: { config: Config; route: string }) {
     [error, fail] = useState(''),
     [busy, work] = useState(false),
     [copied, copy] = useState(false)
-  async function load(file?: File, index?: number) {
+  async function load() {
     work(true)
     fail('')
     try {
-      set(
-        await request<Entry>(file ? 'replace' : 'status', {
-          id,
-          access,
-          index,
-          version: entry?.version ?? 0,
-          proof: file ? await stage(file) : undefined,
-        }),
-      )
+      set(await request<Entry>('status', { id, access }))
     } catch (e) {
-      if (!file) set(undefined)
+      set(undefined)
       fail((e as Error).message)
     } finally {
       work(false)
@@ -231,8 +222,8 @@ export function Status({ config, route }: { config: Config; route: string }) {
               <>
                 <p>
                   {ok
-                    ? 'All ERP payments have been verified. Save your PDF before leaving.'
-                    : 'Your registration was submitted. The organizers must verify every receipt before you can download a confirmed entry.'}
+                    ? 'Receipts saved. You can download your registration PDF now.'
+                    : 'A receipt is missing. Contact the organizers.'}
                 </p>
                 <p>
                   Bookmark this private page. It contains the payment codes for your participants.
@@ -268,38 +259,23 @@ export function Status({ config, route }: { config: Config; route: string }) {
           </section>
           {!entry.cancelled && (
             <section className="panel stack">
-              <h3>Payment status</h3>
+              <h3>Submitted receipts</h3>
               <p>
                 Use a code for the same name and enrollment in another sport. Each code covers one
                 person.
               </p>
-              {entry.fees?.map((f, i) => (
+              {entry.fees?.map((f) => (
                 <div className="proof-row" key={f.id}>
                   <div className="between">
                     <strong>
                       {f.name} · {f.id}
                     </strong>
-                    <b>{f.status}</b>
+                    <b>Received</b>
                   </div>
-                  {f.status === 'rejected' ? (
-                    <label>
-                      {f.reason} · Replace receipt
-                      <input
-                        type="file"
-                        accept={receiptTypes}
-                        disabled={busy}
-                        onChange={(e) => {
-                          const file = e.target.files?.[0]
-                          if (file) load(file, i)
-                        }}
-                      />
-                    </label>
-                  ) : (
-                    <details>
-                      <summary>Private payment code</summary>
-                      <code>{f.code}</code>
-                    </details>
-                  )}
+                  <details>
+                    <summary>Private payment code</summary>
+                    <code>{f.code}</code>
+                  </details>
                 </div>
               ))}
             </section>
@@ -327,15 +303,12 @@ async function receipt(f: Payment) {
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 60000)
 }
-export function FeeQueue({ fees, refresh }: { fees: Payment[]; refresh: () => Promise<void> }) {
-  const [status, filter] = useState('pending'),
-    [search, query] = useState(''),
+export function Receipts({ fees }: { fees: Payment[] }) {
+  const [search, query] = useState(''),
     [error, fail] = useState(''),
     [busy, work] = useState(false)
-  const list = fees.filter(
-    (f) =>
-      f.status === status &&
-      [f.name, f.id, f.reference].join(' ').toLowerCase().includes(search.trim().toLowerCase()),
+  const list = fees.filter((f) =>
+    [f.name, f.id, f.reference].join(' ').toLowerCase().includes(search.trim().toLowerCase()),
   )
   async function act(fn: () => Promise<void>) {
     work(true)
@@ -350,18 +323,8 @@ export function FeeQueue({ fees, refresh }: { fees: Payment[]; refresh: () => Pr
   }
   return (
     <section className="panel stack">
-      <h3>ERP payments</h3>
-      <p>
-        Match the name, enrollment number, Sports Carnival and ₹200 payment in ERP. Each approval
-        applies to every matching registration.
-      </p>
-      <div className="tabs">
-        {['pending', 'approved', 'rejected'].map((s) => (
-          <button key={s} aria-pressed={s === status} onClick={() => filter(s)}>
-            {s} · {fees.filter((f) => f.status === s).length}
-          </button>
-        ))}
-      </div>
+      <h3>Submitted receipts · {fees.length}</h3>
+      <p>Registration is automatic. Receipts are stored for your records.</p>
       <input
         aria-label="Search payments"
         placeholder="Name, enrollment or transaction number"
@@ -379,55 +342,6 @@ export function FeeQueue({ fees, refresh }: { fees: Payment[]; refresh: () => Pr
             <button className="secondary" disabled={busy} onClick={() => act(() => receipt(f))}>
               Download receipt
             </button>
-            {status === 'pending' ? (
-              <form
-                className="stack"
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  const data = new FormData(e.currentTarget)
-                  act(async () => {
-                    await request('reviewFee', {
-                      decision: 'approve',
-                      file: f.file,
-                      reference: data.get('ref'),
-                      checked: true,
-                    })
-                    await refresh()
-                  })
-                }}
-              >
-                <label>
-                  ERP transaction number
-                  <input name="ref" required maxLength={80} minLength={4} />
-                </label>
-                <label className="check">
-                  <input type="checkbox" required />I verified this student’s ₹200 Sports Carnival
-                  payment in ERP.
-                </label>
-                <div className="row wrap-row">
-                  <button className="primary" disabled={busy}>
-                    Approve payment
-                  </button>
-                  <button
-                    className="danger"
-                    type="button"
-                    disabled={busy}
-                    onClick={() => {
-                      const reason = prompt('Reason shown to the captain')
-                      if (reason)
-                        act(async () => {
-                          await request('reviewFee', { decision: 'reject', file: f.file, reason })
-                          await refresh()
-                        })
-                    }}
-                  >
-                    Reject receipt
-                  </button>
-                </div>
-              </form>
-            ) : (
-              <p>{f.reference || f.reason}</p>
-            )}
           </div>
         </details>
       ))}

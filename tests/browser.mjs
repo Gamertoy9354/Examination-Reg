@@ -26,16 +26,6 @@ const post = async (action, body = {}) => {
   assert.equal(r.status(), 200, await r.text())
   return r.json()
 }
-const approve = async (limit = Infinity) => {
-  const { fees } = await post('office')
-  for (const f of fees.filter((f) => f.status === 'pending').slice(0, limit))
-    await post('reviewFee', {
-      file: f.file,
-      decision: 'approve',
-      reference: 'ERP-' + f.id,
-      checked: true,
-    })
-}
 let serial = 0
 const png = () =>
   sharp({
@@ -253,19 +243,10 @@ try {
   await click('Review entry')
   await page.getByRole('checkbox').check()
   await click('Submit registration')
-  await page.getByText('Pending verification', { exact: true }).waitFor({ timeout: 30000 })
-  assert.equal(await page.getByText('Download team PDF').count(), 0)
+  await page.getByText('Registration confirmed').waitFor({ timeout: 30000 })
+  assert.equal(await page.getByText('Received', { exact: true }).count(), 15)
   await post('login', { password: process.env.ADMIN_PASSWORD })
   assert.equal((await post('office')).fees.length, 15)
-  await approve(14)
-  await click('Refresh status')
-  await page.getByText('approved', { exact: true }).first().waitFor()
-  assert.equal(await page.getByText('approved', { exact: true }).count(), 14)
-  assert.equal(await page.getByText('pending', { exact: true }).count(), 1)
-  assert.equal(await page.getByText('Download team PDF').count(), 0)
-  await approve()
-  await click('Refresh status')
-  await page.getByText('Registration confirmed').waitFor()
   await download('Download team PDF', 'sample-cricket-team')
   await download('Detailed receipt PDF', 'sample-cricket-receipt')
   await page.getByText('All sports', { exact: true }).click()
@@ -288,7 +269,7 @@ try {
   await attach(1)
   await page.getByRole('checkbox').check()
   await click('Submit registration')
-  await page.getByText('Pending verification', { exact: true }).waitFor()
+  await page.getByText('Registration confirmed', { exact: true }).waitFor()
   // Fill the other four outdoor lists in the isolated test database.
   const { config, revision } = await (
     await page.request.post(api, { data: { action: 'catalog' } })
@@ -329,15 +310,12 @@ try {
   await page.getByText(/6 entries/).waitFor()
   await page.setViewportSize({ width: 1280, height: 900 })
   await click('Payments')
+  await label('Search payments').fill('TEST020')
   await page.locator('.proof-row summary').first().click()
   const receipt = page.waitForEvent('download')
   await click('Download receipt')
   assert.match((await receipt).suggestedFilename(), /ERP-TEST020/)
-  await page.getByRole('textbox', { name: 'ERP transaction number' }).fill('ERP-TEST020')
-  await page.getByRole('checkbox').check()
-  await click('Approve payment')
-  await page.getByText('pending · 46').waitFor()
-  await approve()
+  assert.equal(await page.getByText('Approve payment').count(), 0)
   await click('Registrations')
   await click('Refresh')
   await page.getByText(/Reports include 6 confirmed/).waitFor()
@@ -367,8 +345,8 @@ try {
     const id = 'TEST' + String(i + 1).padStart(3, '0')
     assert.equal(row.getCell(3).value, id)
     assert.equal(row.getCell(4).value, i === 0 ? 'Dev Patel' : names[i - 1])
-    assert.equal(row.getCell(5).value, 'approved')
-    assert.equal(row.getCell(6).value, 'ERP-' + id)
+    assert.equal(row.getCell(5).value, 'received')
+    assert.equal(row.getCell(6).value, '')
     const filename = row.getCell(10).value
     assert.ok(filename.includes(id))
     const data = await zip.file('receipts/' + filename).async('nodebuffer')

@@ -11,7 +11,7 @@ import { handler } from '../server/handler.js'
 import { database } from '../server/store.js'
 import { confirmed } from '../src/domain.js'
 
-test('only verified, identity-bound payments confirm rosters and photo access is isolated', async (t) => {
+test('identity-bound receipts immediately confirm rosters and photo access is isolated', async (t) => {
   const db = process.env.SW_FEE_TEST_DATABASE_URL
     ? database(process.env.SW_FEE_TEST_DATABASE_URL)
     : localStore(mkdtempSync(join(tmpdir(), 'fee-test-')))
@@ -57,7 +57,7 @@ test('only verified, identity-bound payments confirm rosters and photo access is
   await call('register', { draft: draft('sport-5'), revision: 1 }, '', 400)
   const entry = await (await register(draft('sport-5'), await stage())).json()
   const key = { id: entry.id, access: entry.access }
-  assert.equal(confirmed(entry), false)
+  assert.equal(confirmed(entry), true)
   await call('status', { id: entry.id, access: 'wrong' }, '', 404)
   const code = entry.fees[0].code
   await register(draft('sport-6', 'ST2'), { code }, 400)
@@ -73,25 +73,23 @@ test('only verified, identity-bound payments confirm rosters and photo access is
   assert.equal((await manifest(entry.id))[0].file, file)
   assert.equal((await fetch(url + '?photo=' + file)).status, 404)
   assert.equal((await call('receipt', { file }, admin)).headers.get('content-type'), 'image/jpeg')
-  await call('reviewFee', { file, decision: 'reject', reason: 'Unreadable' }, admin)
-  assert.equal((await (await call('status', key)).json()).fees[0].status, 'rejected')
-  await call('replace', { ...key, index: 0, proof: await stage(pdfData) })
-  const next = (await office()).fees[0].file
-  await call('receipt', { file }, admin, 404)
-  const approve = { decision: 'approve', file: next, checked: true, reference: 'ERP-001' }
-  await call('reviewFee', approve, '', 401)
-  await call('reviewFee', { ...approve, checked: false }, admin, 400)
-  await call('reviewFee', approve, admin)
+  const next = file
+  await call('reviewFee', { file, decision: 'reject' }, admin, 404)
+  assert.equal(entry.fees[0].status, 'received')
+  await db.write(async (_s, _m, o) => {
+    o.fees[0].status = 'pending'
+    return {}
+  })
+  assert.ok(confirmed(await (await call('status', key)).json()))
   const current = await manifest(entry.id)
   assert.deepEqual(current, await manifest(second.id))
   assert.equal(current[0].file, next)
-  assert.equal(current[0].reference, approve.reference)
-  assert.equal(current[0].mime, 'application/pdf')
+  assert.equal(current[0].mime, 'image/jpeg')
   assert.ok(!JSON.stringify(current).includes(code))
   assert.ok(!JSON.stringify(current).includes(key.access))
   for (const e of [entry, second])
     assert.ok(confirmed(await (await call('status', { id: e.id, access: e.access })).json()))
-  assert.ok(confirmed(await (await register(draft('sport-7'), await stage(pdfData))).json()))
+  assert.ok(confirmed(await (await register(draft('sport-7'), await stage())).json()))
   // The captain's existing payment covers only her own spot on the cricket roster.
   const cricketRoster = Array.from({ length: 15 }, (_, i) => ({
     id: 'ST' + (i + 1),
@@ -117,17 +115,10 @@ test('only verified, identity-bound payments confirm rosters and photo access is
   assert.match((await duplicate.json()).error, /Student 2/)
   assert.equal((await db.read()).counts['sport-0'] ?? 0, 0)
   assert.equal((await office()).fees.length, 1)
-  const pending = await (
-    await register(draft('sport-8', 'ST2', 'Another Student'), await stage())
+  const other = await (
+    await register(draft('sport-8', 'ST2', 'Another Student'), await stage(pdfData))
   ).json()
-  await call(
-    'reviewFee',
-    { ...approve, file: (await office()).fees[1].file, reference: 'erp001' },
-    admin,
-    409,
-  )
-  await call('cancelPending', { id: pending.id }, admin)
-  await call('cancelPending', key, admin, 400)
+  assert.ok(confirmed(other))
   const sportId = 'sport-0'
   const { password } = await (await call('rotate', { sportId }, admin)).json()
   await call('photoLogin', { sportId: 'sport-1', password }, '', 401)
@@ -150,7 +141,7 @@ test('only verified, identity-bound payments confirm rosters and photo access is
   await call('editEntry', edit, admin)
   await call('editEntry', edit, admin, 409)
   await call('teamReceipts', { id: entry.id, version: 0 }, admin, 409)
-  await call('replace', { ...key, index: 0, version: 0 }, '', 409)
+  await call('replace', { ...key, index: 0, version: 0 }, '', 401)
   const updated = await (await call('status', key)).json()
   assert.equal(updated.players[0].name, 'Riya M Shah')
   assert.equal(updated.fees[0].code, code)
@@ -175,18 +166,17 @@ test('only verified, identity-bound payments confirm rosters and photo access is
         ...edit,
         id: again.id,
         draft: draft('sport-5', 'ST2', 'Another Student'),
-        proofs: [{ code: pending.fees[0].code }],
+        proofs: [{ code: other.fees[0].code }],
       },
       admin,
     )
   ).json()
   await call('status', { id: again.id, access: again.access }, '', 404)
   const changed = await (await call('status', { id: again.id, access: switched.newAccess })).json()
-  assert.equal(changed.fees[0].status, 'pending')
+  assert.equal(changed.fees[0].status, 'received')
   assert.equal(changed.fees[0].id, 'ST2')
   await call('restoreEntry', { id: entry.id, version: 4 }, admin)
   assert.equal((await db.read()).counts['sport-5'], 2)
-  await call('reviewFee', approve, photo, 401)
   await call('uploadPhoto', { sportId: 'sport-1', data }, photo, 403)
   await call('uploadPhoto', { sportId, data: pdfData }, photo, 400)
   const { id } = await (await call('uploadPhoto', { sportId, data }, photo)).json()

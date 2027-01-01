@@ -288,7 +288,7 @@ function Guide({ c }: { c: Config }) {
         {[
           'Choose a sport and category. Check the roster size and any special rules.',
           'Enter your details and the enrollment number of every player and reserve. Teammates do not need accounts.',
-          'Save your private status link after submitting. Download the confirmed PDF once all payments have been verified.',
+          'Save your private status link after submitting. Download your confirmed registration PDF immediately.',
         ].map((t) => (
           <div className="row" key={t}>
             <CheckCircle2 size={20} />

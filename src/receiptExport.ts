@@ -29,7 +29,6 @@ function checklist(entry: Entry, records: ReceiptRecord[], filenames: string[], 
   })
   sheet.columns = [6, 19, 22, 29, 15, 25, 29, 29, 36, 48, 29, 19, 30].map((width) => ({ width }))
   const title = entry.team || leader(entry).name
-  const approved = records.filter((f) => f.status === 'approved').length
   const total = records.length
   const banner = (row: number, value: string, dark = false) => {
     sheet.mergeCells(row, 1, row, 13)
@@ -56,10 +55,8 @@ function checklist(entry: Entry, records: ReceiptRecord[], filenames: string[], 
       entry.id +
       (entry.cancelled ? ' (cancelled)' : '') +
       '     •     ' +
-      approved +
-      ' of ' +
       total +
-      ' approved     •     ₹200 per student across all sports     •     Exported ' +
+      ' receipts saved     •     ₹200 per student across all sports     •     Exported ' +
       when(new Date().toISOString()) +
       ' IST',
   )
@@ -89,7 +86,7 @@ function checklist(entry: Entry, records: ReceiptRecord[], filenames: string[], 
       role(entry, i, teamList),
       people[i].id,
       people[i].name,
-      f.status,
+      'received',
       f.reference || '',
       when(f.submitted),
       f.reviewed ? when(f.reviewed) : '',
@@ -102,7 +99,7 @@ function checklist(entry: Entry, records: ReceiptRecord[], filenames: string[], 
     row.getCell(5).font = {
       bold: true,
       color: {
-        argb: { approved: 'FF046343', rejected: 'FFAE1B2C', pending: 'FF865000' }[f.status],
+        argb: 'FF046343',
       },
     }
   })

@@ -11,7 +11,6 @@ import {
   participants,
   customShirt,
   shirtText,
-  confirmed,
   leader,
   type Sport,
   type Draft,
@@ -20,13 +19,11 @@ import {
 import { students, type Store, pageSize, StorageFull } from './store.js'
 import {
   assert,
-  attach,
   equal,
   hash,
   random,
   registerFees,
   Rejection,
-  review,
   teamReceipts,
   upload,
   view,
@@ -239,7 +236,7 @@ export function handler(db: Store, secret: string, local = false) {
         })
         return send({ upload: f.id })
       }
-      if (b.action === 'status' || b.action === 'replace') {
+      if (b.action === 'status') {
         limit('status', 90)
         const entry = await db.entry(String(b.id))
         assert(
@@ -250,18 +247,6 @@ export function handler(db: Store, secret: string, local = false) {
           'Check your private registration link.',
           404,
         )
-        if (b.action === 'replace') {
-          checkVersion(entry, b.version ?? 0)
-          await db.write(async (_s, _m, o, files, getEntry) => {
-            const current = await getEntry(entry.id)
-            checkVersion(current, entry.version ?? 0)
-            const i = Number(b.index)
-            const fee = o.fees.find((f) => f.code === entry.feeKeys?.[i])
-            assert(fee && !o.cancelled.includes(entry.id), 'Registration unavailable.')
-            await attach({ id: fee.id, name: fee.name, extra: {} }, b.proof, o, files, fee)
-            return {}
-          })
-        }
         return send(view(entry, await db.office(), true))
       }
       if (b.action === 'catalog') {
@@ -426,28 +411,6 @@ export function handler(db: Store, secret: string, local = false) {
         const file = await db.file(String(b.file), 'receipt')
         assert(file, 'Receipt not found.', 404)
         return binary(file)
-      }
-      if (b.action === 'reviewFee') {
-        await db.write(async (_s, _m, o) => {
-          review(o, b)
-          return {}
-        })
-        return send({})
-      }
-      if (b.action === 'cancelPending') {
-        await db.write(async (state, _m, o, _files, getEntry) => {
-          const entry = await getEntry(String(b.id))
-          assert(entry && !entry.deleted, 'Registration unavailable.')
-          checkVersion(entry, b.version ?? 0)
-          assert(
-            !o.cancelled.includes(entry.id) && !confirmed(view(entry, o)),
-            'Only unconfirmed registrations can be cancelled.',
-          )
-          o.cancelled.push(entry.id)
-          state.counts[entry.sportId] = Math.max(0, state.counts[entry.sportId] - 1)
-          return { replace: { ...entry, version: (entry.version ?? 0) + 1 } }
-        })
-        return send({})
       }
       if (b.action === 'page') {
         const entries = await db.page(typeof b.before === 'string' ? b.before : '')
