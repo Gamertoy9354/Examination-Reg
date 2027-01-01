@@ -91,7 +91,7 @@ function DeadlineNotice({ visible }: { visible: boolean }) {
     </>
   )
 }
-const Admin = lazy(() => import('./Admin'))
+const Admin = lazy(() => import('./admin/Dashboard'))
 function current() {
   return location.hash.slice(1) || 'sports'
 }
@@ -153,7 +153,7 @@ function App() {
         </div>
       </header>
       <DeadlineNotice visible={route === 'sports' || route.startsWith('register/')} />
-      <main className="wrap">
+      <main className={active ? 'wrap wide' : 'wrap'}>
         <Alert message={error} />
         {error && (
           <button className="secondary" onClick={load}>
