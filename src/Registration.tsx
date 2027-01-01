@@ -1,7 +1,7 @@
 import { Fragment, useState, type FormEvent } from 'react'
 import { ArrowRight, Plus, Trash2 } from 'lucide-react'
 import { Alert, Art, Back, Input, Select, request } from './common'
-import { FeeNotice, Proofs, proofsFor, type Evidence } from './Payments'
+import { FeeNotice, ReceiptInput, proofKey, proofsFor, type Evidence } from './Payments'
 import {
   closed,
   customShirt,
@@ -9,6 +9,7 @@ import {
   draftSchema,
   individual,
   leader,
+  participants,
   problem,
   shirtText,
   size,
@@ -72,7 +73,15 @@ function Questions({
     )
   })
 }
-export function Summary({ e, teamList }: { e: Entry; teamList?: boolean }) {
+export function Summary({
+  e,
+  teamList,
+  evidence,
+}: {
+  e: Entry
+  teamList?: boolean
+  evidence?: Evidence
+}) {
   const show = (values: Values) =>
     Object.entries(values)
       .filter(([, v]) => v)
@@ -88,6 +97,14 @@ export function Summary({ e, teamList }: { e: Entry; teamList?: boolean }) {
           {p.name} · {p.id}
         </b>
         <div className="values">{show(p.extra)}</div>
+        {evidence && (
+          <small className="proof-label">
+            ERP receipt ·{' '}
+            {typeof evidence[proofKey(p)] === 'string'
+              ? 'Private payment code entered'
+              : (evidence[proofKey(p)] as File)?.name}
+          </small>
+        )}
       </div>
       <small>{role}</small>
     </div>
@@ -150,6 +167,10 @@ export function Registration({ data, s }: { data: Catalog; s: Sport }) {
   async function next(e: FormEvent) {
     e.preventDefault()
     if (!solo && !step) {
+      if (!evidence[proofKey(leader(d))]) {
+        fail('Enter the captain’s enrollment number and attach their receipt or payment code.')
+        return
+      }
       go(1)
       return
     }
@@ -185,23 +206,26 @@ export function Registration({ data, s }: { data: Catalog; s: Sport }) {
   }
   function fields(p: Person, update: (p: Person) => void) {
     return (
-      <div className="grid">
-        <Input
-          required
-          maxLength={90}
-          label="Full name"
-          value={p.name}
-          set={(name) => update({ ...p, name })}
-        />
-        <Input
-          required
-          maxLength={40}
-          label={teamList ? 'Enrollment number (PEN)' : 'Enrollment number'}
-          value={p.id}
-          set={(id) => update({ ...p, id })}
-        />
-        <Questions fields={member} values={p.extra} set={(extra) => update({ ...p, extra })} />
-      </div>
+      <>
+        <div className="grid">
+          <Input
+            required
+            maxLength={90}
+            label="Full name"
+            value={p.name}
+            set={(name) => update({ ...p, name })}
+          />
+          <Input
+            required
+            maxLength={40}
+            label={teamList ? 'Enrollment number (PEN)' : 'Enrollment number'}
+            value={p.id}
+            set={(id) => update({ ...p, id })}
+          />
+          <Questions fields={member} values={p.extra} set={(extra) => update({ ...p, extra })} />
+        </div>
+        {!solo && <ReceiptInput key={proofKey(p)} person={p} values={evidence} set={attach} />}
+      </>
     )
   }
   function group(k: 'players' | 'reserves', min: number, max: number) {
@@ -384,6 +408,7 @@ export function Registration({ data, s }: { data: Catalog; s: Sport }) {
           ) : review ? (
             <>
               <Summary
+                evidence={solo ? undefined : evidence}
                 teamList={teamList}
                 e={{
                   ...d,
@@ -395,7 +420,19 @@ export function Registration({ data, s }: { data: Catalog; s: Sport }) {
                   labels: Object.fromEntries(s.fields.map((f) => [f.id, f.label])),
                 }}
               />
-              <Proofs draft={d} values={evidence} set={attach} />
+              {solo ? (
+                <ReceiptInput
+                  key={proofKey(leader(d))}
+                  person={leader(d)}
+                  values={evidence}
+                  set={attach}
+                />
+              ) : (
+                <p className="hint">
+                  {participants(d).length} individual payments · Receipts are saved privately on
+                  submission. To change a receipt, return to Captain or Roster.
+                </p>
+              )}
               <p className="notes">{c.instructions}</p>
               <label className="check">
                 <input type="checkbox" required />I confirm the details are accurate and I have

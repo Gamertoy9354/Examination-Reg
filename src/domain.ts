@@ -108,6 +108,7 @@ export type Payment = StudentFee & {
   size: number
   mime: string
 }
+export type ReceiptRecord = Omit<Payment, 'code'>
 export type Photo = { id: string; sportId: string; caption: string; size: number }
 export const participants = (e: Draft) => [
   ...(e.leader ? [e.leader] : []),

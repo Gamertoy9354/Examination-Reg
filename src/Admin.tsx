@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Copy, LogOut, Pencil, Plus, RefreshCw, ShieldCheck } from 'lucide-react'
+import { Copy, FileArchive, LogOut, Pencil, Plus, RefreshCw, ShieldCheck } from 'lucide-react'
 import { Alert, Art, Back, Export, Input, Select, request } from './common'
 import {
+  individual,
   leader,
   roster,
   size,
@@ -17,6 +18,34 @@ import { Editor } from './Editor'
 import { FeeQueue } from './Payments'
 import { ManagePhotos } from './Photos'
 import { confirmed, registrationStatus, split, type Payment, type Photo } from './domain'
+function TeamReceipts({ entry, teamList }: { entry: Entry; teamList: boolean }) {
+  const [progress, report] = useState('')
+  const [error, fail] = useState('')
+  async function download() {
+    fail('')
+    report('Preparing receipts…')
+    try {
+      const { exportTeamReceipts } = await import('./receiptExport')
+      await exportTeamReceipts(entry, teamList, report)
+    } catch (e) {
+      fail((e as Error).message)
+    } finally {
+      report('')
+    }
+  }
+  return (
+    <div className="stack">
+      <button className="secondary" disabled={!!progress} onClick={download}>
+        <FileArchive size={17} /> {progress || 'Team receipts ZIP'}
+      </button>
+      <small>
+        Includes each student’s receipt and an Excel verification checklist. Keep this download
+        private.
+      </small>
+      {error && <Alert message={error} />}
+    </div>
+  )
+}
 export default function Admin() {
   const [office, setOffice] = useState<{ fees: Payment[]; photos: Photo[]; accounts: string[] }>({
     fees: [],
@@ -208,53 +237,57 @@ export default function Admin() {
             </div>
           </section>
           {!visible.length && <p>No registrations found.</p>}
-          {visible.map((e) => (
-            <details className="panel" key={e.id}>
-              <summary>
-                <span className={'status-label' + (confirmed(e) ? ' paid' : '')}>
-                  {registrationStatus(e)}
-                </span>
-                {e.sport} · {e.division} · {e.team || leader(e).name} · {when(e.created)} IST
-              </summary>
-              <p>Reference · {e.id}</p>
-              <Summary
-                e={e}
-                teamList={c.sports.some((s) => s.id === e.sportId && usesTeamSheet(s))}
-              />
-              {confirmed(e) ? (
-                <Export config={c} entries={[e]} receipt />
-              ) : (
-                !e.cancelled && (
-                  <>
-                    <p>
-                      {e.fees
-                        ?.filter((f) => f.status !== 'approved')
-                        .map((f) => f.name + ' · ' + f.status)
-                        .join(', ')}
-                    </p>
-                    <button
-                      className="danger"
-                      onClick={async () => {
-                        if (
-                          confirm(
-                            'Cancel this unconfirmed registration and release its roster slots?',
+          {visible.map((e) => {
+            const sport = c.sports.find((s) => s.id === e.sportId)
+            const teamList = !!sport && usesTeamSheet(sport)
+            return (
+              <details className="panel" key={e.id}>
+                <summary>
+                  <span className={'status-label' + (confirmed(e) ? ' paid' : '')}>
+                    {registrationStatus(e)}
+                  </span>
+                  {e.sport} · {e.division} · {e.team || leader(e).name} · {when(e.created)} IST
+                </summary>
+                <p>Reference · {e.id}</p>
+                <Summary e={e} teamList={teamList} />
+                {!!e.fees?.length && (e.fees.length > 1 || (sport && !individual(sport))) && (
+                  <TeamReceipts entry={e} teamList={teamList} />
+                )}
+                {confirmed(e) ? (
+                  <Export config={c} entries={[e]} receipt />
+                ) : (
+                  !e.cancelled && (
+                    <>
+                      <p>
+                        {e.fees
+                          ?.filter((f) => f.status !== 'approved')
+                          .map((f) => f.name + ' · ' + f.status)
+                          .join(', ')}
+                      </p>
+                      <button
+                        className="danger"
+                        onClick={async () => {
+                          if (
+                            confirm(
+                              'Cancel this unconfirmed registration and release its roster slots?',
+                            )
                           )
-                        )
-                          try {
-                            await request('cancelPending', { id: e.id })
-                            await refresh()
-                          } catch (e) {
-                            fail((e as Error).message)
-                          }
-                      }}
-                    >
-                      Cancel unconfirmed registration
-                    </button>
-                  </>
-                )
-              )}
-            </details>
-          ))}
+                            try {
+                              await request('cancelPending', { id: e.id })
+                              await refresh()
+                            } catch (e) {
+                              fail((e as Error).message)
+                            }
+                        }}
+                      >
+                        Cancel unconfirmed registration
+                      </button>
+                    </>
+                  )
+                )}
+              </details>
+            )
+          })}
         </>
       ) : (
         <>

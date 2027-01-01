@@ -27,6 +27,50 @@
 .proof-row .between {
   margin-bottom: 9px;
 }
+.member-proof {
+  margin-top: 18px;
+  padding: 14px 16px;
+  border: 1px solid #d4e6db;
+  border-radius: 12px;
+  background: #f2f8f3;
+  font-size: 14px;
+}
+.member-proof .between {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.member-proof .row {
+  min-width: 0;
+  gap: 7px;
+}
+.member-proof input[type='file'] {
+  background: #fff;
+  padding: 6px;
+}
+.member-proof input::file-selector-button {
+  background: #e2f0e7;
+  color: var(--green);
+  font: inherit;
+  font-weight: 700;
+  border: 0;
+  border-radius: 6px;
+  padding: 7px 12px;
+  margin-right: 10px;
+  cursor: pointer;
+}
+.member-proof input:disabled::file-selector-button {
+  opacity: 0.6;
+  cursor: default;
+}
+.member-proof small,
+.proof-label {
+  display: block;
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+.proof-label {
+  color: var(--green);
+}
 .proof-row summary {
   padding: 8px 0;
   cursor: pointer;

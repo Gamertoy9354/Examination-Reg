@@ -10,6 +10,7 @@ import {
   type Draft,
   type Entry,
   type Payment,
+  type Person,
 } from './domain'
 
 export const receiptTypes = '.pdf,.png,.jpg,.jpeg'
@@ -48,86 +49,106 @@ export function FeeNotice() {
           Every student, including captains and reserves, must pay ₹200 individually on the ERP
           under <b>Event Registration → Sports Carnival</b>. Attach a separate receipt (PDF, PNG,
           JPEG or JPG) for each person. The organizers must verify every payment before
-          confirmation.
+          confirmation. Already registered for another sport? Reuse that student’s receipt or
+          private payment code.
         </p>
       </div>
     </aside>
   )
 }
 export type Evidence = Record<string, File | string>
-export function Proofs({
-  draft,
+export const proofKey = (p: Person) => p.id.trim().toUpperCase()
+export function ReceiptInput({
+  person,
   values,
   set,
 }: {
-  draft: Draft
+  person: Person
   values: Evidence
   set: (v: Evidence) => void
 }) {
+  const id = proofKey(person)
+  const value = values[id]
+  const code = typeof value === 'string'
+  const [error, fail] = useState('')
+  function change(next?: File | string) {
+    fail('')
+    const updated = { ...values }
+    if (next === undefined) delete updated[id]
+    else updated[id] = next
+    set(updated)
+  }
   return (
-    <section className="panel stack">
-      <h3>ERP fee receipts · ₹200 per person</h3>
-      {participants(draft).length > 1 && (
-        <strong>
-          This roster needs {participants(draft).length} individual payments. One receipt covers one
-          student only.
+    <div className="proof-row member-proof">
+      <div className="between">
+        <strong className="row">
+          <ReceiptText size={18} /> ERP fee receipt · ₹200 *
         </strong>
+        {id && (
+          <button
+            type="button"
+            className="switch-proof"
+            onClick={() => change(code ? undefined : '')}
+          >
+            {code ? 'Attach receipt' : 'Use payment code'}
+          </button>
+        )}
+      </div>
+      {code ? (
+        <input
+          key="payment-code"
+          aria-label={'Payment code for ' + person.name}
+          pattern=".*\S.*"
+          required
+          value={value}
+          maxLength={32}
+          placeholder="Private payment code from an earlier registration"
+          onChange={(e) => change(e.target.value)}
+        />
+      ) : value instanceof File ? (
+        <div className="between">
+          <span className="row">
+            <CheckCircle2 size={17} />
+            {value.name}
+          </span>
+          <button type="button" className="switch-proof" onClick={() => change()}>
+            Remove
+          </button>
+        </div>
+      ) : (
+        <input
+          aria-label={'Receipt for ' + person.name}
+          type="file"
+          required
+          disabled={!id}
+          accept={receiptTypes}
+          onChange={(e) => {
+            const file = e.target.files?.[0]
+            if (!file) return
+            if (
+              !file.size ||
+              !/\.(pdf|png|jpe?g)$/i.test(file.name) ||
+              (/\.pdf$/i.test(file.name) && file.size > 2000000)
+            ) {
+              e.target.value = ''
+              fail('Choose a non-empty PDF up to 2 MB or a PNG, JPG or JPEG image.')
+              return
+            }
+            change(file)
+          }}
+        />
       )}
-      <p>
-        Already paid for another sport? Use that student’s private payment code or attach the same
-        file again. PDFs can be up to 2 MB.
-      </p>
-      {participants(draft).map((p, i) => {
-        const v = values[p.id],
-          code = typeof v === 'string'
-        const change = (x: File | string) => set({ ...values, [p.id]: x })
-        return (
-          <div key={p.id} className="proof-row">
-            <div className="between">
-              <strong>
-                {i + 1}. {p.name} · {p.id}
-              </strong>
-              <button
-                type="button"
-                className="switch-proof"
-                onClick={() => {
-                  const next = { ...values }
-                  if (code) delete next[p.id]
-                  else next[p.id] = ''
-                  set(next)
-                }}
-              >
-                {code ? 'Attach receipt' : 'Use payment code'}
-              </button>
-            </div>
-            {code ? (
-              <input
-                aria-label={'Payment code for ' + p.name}
-                required
-                value={v}
-                maxLength={32}
-                placeholder="Private payment code"
-                onChange={(e) => change(e.target.value)}
-              />
-            ) : (
-              <>
-                <input
-                  aria-label={'Receipt for ' + p.name}
-                  type="file"
-                  required={!v}
-                  accept={receiptTypes}
-                  onChange={(e) => {
-                    const file = e.target.files?.[0]
-                    if (file) change(file)
-                  }}
-                />
-                {v instanceof File && <small>Selected · {v.name}</small>}
-              </>
-            )}
-          </div>
-        )
-      })}
-    </section>
+      {error && <Alert message={error} />}
+      <small>
+        {!id
+          ? 'Enter the enrollment number above to attach this student’s receipt.'
+          : code
+            ? 'Use this student’s code only if they already registered for another sport.'
+            : value
+              ? 'Saved privately when you submit the registration.'
+              : 'PDF up to 2 MB, PNG, JPG or JPEG. Use this student’s own receipt.'}
+      </small>
+    </div>
   )
 }
 const stage = async (file: File) =>
@@ -136,7 +157,7 @@ export async function proofsFor(d: Draft, values: Evidence, progress: (v: string
   const out = []
   const people = participants(d)
   for (const [i, p] of people.entries()) {
-    const v = values[p.id]
+    const v = values[proofKey(p)]
     if (!v) throw Error('Attach a receipt for ' + p.name)
     progress('Checking receipt ' + (i + 1) + ' of ' + people.length + '…')
     try {
@@ -277,16 +298,20 @@ export function Status({ config, route }: { config: Config; route: string }) {
   )
 }
 
-async function receipt(f: Payment) {
+export async function receiptBlob(f: Pick<Payment, 'file' | 'name'>) {
   const res = await fetch('/api/sports', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ action: 'receipt', file: f.file }),
   })
-  if (!res.ok) throw Error('Could not download receipt. Sign in again.')
+  if (!res.ok)
+    throw Error('Could not download the receipt for ' + f.name + '. Refresh and sign in again.')
+  return res.blob()
+}
+async function receipt(f: Payment) {
   const a = document.createElement('a')
   a.download = 'ERP-' + f.id.replace(/\W/g, '-') + (f.mime === 'application/pdf' ? '.pdf' : '.jpg')
-  a.href = URL.createObjectURL(await res.blob())
+  a.href = URL.createObjectURL(await receiptBlob(f))
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 60000)
 }

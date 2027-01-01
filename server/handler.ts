@@ -24,6 +24,7 @@ import {
   registerFees,
   Rejection,
   review,
+  teamReceipts,
   upload,
   view,
 } from './office.js'
@@ -345,6 +346,11 @@ export function handler(db: Store, secret: string, local = false) {
           return {}
         })
         return send({})
+      }
+      if (b.action === 'teamReceipts') {
+        const entry = await db.entry(String(b.id))
+        assert(entry, 'Registration unavailable.', 404)
+        return send(teamReceipts(entry, await db.office()))
       }
       if (b.action === 'receipt') {
         const file = await db.file(String(b.file), 'receipt')

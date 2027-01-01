@@ -8,6 +8,7 @@ import {
   type Entry,
   type Payment,
   type Person,
+  type ReceiptRecord,
   type StudentFee,
 } from '../src/domain.js'
 import type { Files, Office, StoredFile } from './store.js'
@@ -81,6 +82,15 @@ const proof = z.object({
 })
 const same = (f: Payment, p: Person) =>
   enrollment(f.id) === enrollment(p.id) && studentName(f.name) === studentName(p.name)
+export function teamReceipts(entry: Entry, office: Office): ReceiptRecord[] {
+  const byCode = new Map(office.fees.map((f) => [f.code, f]))
+  return participants(entry).map((person, index) => {
+    const fee = byCode.get(entry.feeKeys?.[index] || '')
+    assert(fee && same(fee, person), 'Missing or mismatched receipt for ' + person.name, 409)
+    const { code, ...record } = fee
+    return record
+  })
+}
 export async function attach(
   p: Person,
   value: unknown,
