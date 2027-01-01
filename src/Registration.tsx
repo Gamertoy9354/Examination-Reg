@@ -361,6 +361,7 @@ export function Registration({ data, s }: { data: Catalog; s: Sport }) {
                     <Input
                       required
                       label="Team name"
+                      placeholder="e.g. Mech 24 A"
                       maxLength={90}
                       value={d.team}
                       set={(team) => patch({ team })}
