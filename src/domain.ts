@@ -118,11 +118,18 @@ export const participants = (e: Draft) => [
   ...e.reserves,
 ]
 export const enrollment = (id: string) => id.toUpperCase().replace(/[-/]/g, '')
+// Pharmacy students and classes of 23 or older do not pay the event fee, so they need no receipt.
+export const lastExemptClass = 23
+export function exempt(p: Person) {
+  const year = /^(?:20)?(\d\d)$/.exec((p.extra.class || '').trim())?.[1]
+  return (
+    /\bpharmacy\b/i.test(p.extra.branch || '') || (year !== undefined && +year <= lastExemptClass)
+  )
+}
+export const feeOf = (e: Entry, p: Person) =>
+  e.fees?.find((f) => enrollment(f.id) === enrollment(p.id))
 export const confirmed = (e: Entry) =>
-  !e.deleted &&
-  !e.cancelled &&
-  e.fees?.length === participants(e).length &&
-  participants(e).every((p, i) => enrollment(p.id) === enrollment(e.fees![i].id))
+  !e.deleted && !e.cancelled && participants(e).every((p) => exempt(p) || feeOf(e, p))
 export const registrationStatus = (e: Entry) =>
   e.deleted ? 'Deleted' : e.cancelled ? 'Cancelled' : confirmed(e) ? 'Confirmed' : 'Receipt missing'
 export type Catalog = { config: Config; revision: number; counts: Record<string, number> }

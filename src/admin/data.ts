@@ -1,6 +1,7 @@
 import {
   confirmed,
   enrollment,
+  exempt,
   leader,
   participants,
   shirtText,
@@ -43,6 +44,7 @@ export type Student = {
   phone: string
   entries: { entry: Entry; role: string }[]
   fee?: Fee
+  exempt: boolean
 }
 
 export const title = (e: Entry) => e.team || leader(e).name
@@ -155,6 +157,7 @@ export function students(entries: Entry[], c: Config, fees: Map<string, Fee>): S
           phone: '',
           entries: [],
           fee: fees.get(key),
+          exempt: true,
         }
         all.set(key, s)
       }
@@ -162,6 +165,8 @@ export function students(entries: Entry[], c: Config, fees: Map<string, Fee>): S
       s.department ||= p.extra.branch || ''
       s.classroom ||= [p.extra.class, p.extra.section].filter(Boolean).join(' ')
       s.shirt ||= shirt(p)
+      // One entry that needs a receipt is enough to ask for it.
+      s.exempt &&= exempt(p)
       s.phone ||= p.extra.phone || (i === 0 ? contact(entry).phone : '')
       s.entries.push({ entry, role: role(entry, i, list) })
     }

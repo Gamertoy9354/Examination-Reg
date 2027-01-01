@@ -4,6 +4,8 @@ import { Alert, Back, Export, request, send } from './common'
 import {
   confirmed,
   enrollment,
+  exempt,
+  lastExemptClass,
   participants,
   registrationStatus,
   usesTeamSheet,
@@ -52,6 +54,10 @@ export function FeeNotice() {
           JPEG or JPG) for each person. Registration is confirmed immediately on submission. Already
           registered for another sport? Enter the same enrollment number and the saved receipt is
           used automatically.
+        </p>
+        <p>
+          <b>Pharmacy students and students of class {lastExemptClass} or older</b> do not pay this
+          fee and need no receipt.
         </p>
       </div>
     </aside>
@@ -184,7 +190,7 @@ export async function proofsFor(
   const out = []
   const people = participants(d)
   for (const [i, p] of people.entries()) {
-    if (retained?.has(enrollment(p.id))) {
+    if (exempt(p) || retained?.has(enrollment(p.id))) {
       out.push(null)
       continue
     }
@@ -243,13 +249,15 @@ export function Status({ config, route }: { config: Config; route: string }) {
             ) : (
               <>
                 <p>
-                  {ok
-                    ? 'Receipts saved. You can download your registration PDF now.'
-                    : 'A receipt is missing. Contact the organizers.'}
+                  {!ok
+                    ? 'A receipt is missing. Contact the organizers.'
+                    : (entry.fees?.length ? 'Receipts saved. ' : '') +
+                      'You can download your registration PDF now.'}
                 </p>
                 <p>
-                  Bookmark this private page. It contains the payment codes for your participants.
-                  Share each code only with its student.
+                  Bookmark this private page.
+                  {!!entry.fees?.length &&
+                    ' It contains the payment codes for your participants. Share each code only with its student.'}
                 </p>
                 <div className="row wrap-row">
                   <button
@@ -279,14 +287,14 @@ export function Status({ config, route }: { config: Config; route: string }) {
               </>
             )}
           </section>
-          {!entry.cancelled && (
+          {!entry.cancelled && !!entry.fees?.length && (
             <section className="panel stack">
               <h3>Submitted receipts</h3>
               <p>
                 Use a code for the same name and enrollment in another sport. Each code covers one
                 person.
               </p>
-              {entry.fees?.map((f) => (
+              {entry.fees.map((f) => (
                 <div className="proof-row" key={f.id}>
                   <div className="between">
                     <strong>

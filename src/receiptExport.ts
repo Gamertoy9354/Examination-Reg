@@ -1,7 +1,15 @@
 import ExcelJS from 'exceljs'
 import JSZip from 'jszip'
 import { request } from './common'
-import { enrollment, leader, participants, when, type Entry, type ReceiptRecord } from './domain'
+import {
+  enrollment,
+  exempt,
+  leader,
+  participants,
+  when,
+  type Entry,
+  type ReceiptRecord,
+} from './domain'
 import { receiptBlob } from './Payments'
 
 const safe = (value: string, limit = 32) =>
@@ -14,7 +22,8 @@ function role(entry: Entry, index: number, teamList: boolean) {
   return teamList && index === 1 ? 'Vice-captain' : 'Player ' + player
 }
 
-function checklist(entry: Entry, records: ReceiptRecord[], filenames: string[], teamList: boolean) {
+type Row = { record?: ReceiptRecord; filename: string }
+function checklist(entry: Entry, rows: Row[], teamList: boolean) {
   const book = new ExcelJS.Workbook()
   const sheet = book.addWorksheet('Fee verification', {
     views: [{ state: 'frozen', ySplit: 4, xSplit: 3 }],
@@ -29,7 +38,7 @@ function checklist(entry: Entry, records: ReceiptRecord[], filenames: string[], 
   })
   sheet.columns = [6, 19, 22, 29, 15, 25, 29, 29, 36, 48, 29, 19, 30].map((width) => ({ width }))
   const title = entry.team || leader(entry).name
-  const total = records.length
+  const total = rows.filter((r) => r.record).length
   const banner = (row: number, value: string, dark = false) => {
     sheet.mergeCells(row, 1, row, 13)
     const cell = sheet.getCell(row, 1)
@@ -80,19 +89,19 @@ function checklist(entry: Entry, records: ReceiptRecord[], filenames: string[], 
     'Notes',
   ])
   const people = participants(entry)
-  records.forEach((f, i) => {
+  rows.forEach(({ record: f, filename }, i) => {
     const row = sheet.addRow([
       i + 1,
       role(entry, i, teamList),
       people[i].id,
       people[i].name,
-      'received',
-      f.reference || '',
-      when(f.submitted),
-      f.reviewed ? when(f.reviewed) : '',
-      f.reason || '',
-      filenames[i],
-      f.name,
+      f ? 'received' : 'Not required',
+      f?.reference || '',
+      f ? when(f.submitted) : '',
+      f?.reviewed ? when(f.reviewed) : '',
+      f?.reason || '',
+      filename,
+      f?.name || '',
       '',
       '',
     ])
@@ -129,39 +138,42 @@ export async function exportTeamReceipts(
     id: entry.id,
     version: entry.version ?? 0,
   })
+  const byId = new Map(records.map((f) => [enrollment(f.id), f]))
   const people = participants(entry)
-  if (
-    records.length !== people.length ||
-    records.some((f, i) => enrollment(f.id) !== enrollment(people[i].id))
-  )
+  const rows = people.map((p, i): Row => {
+    const record = byId.get(enrollment(p.id))
+    const name = [
+      String(i + 1).padStart(2, '0'),
+      safe(role(entry, i, teamList)),
+      safe(p.id, 40),
+      safe(p.name),
+    ].join('_')
+    return {
+      record,
+      filename: record ? name + (record.mime === 'application/pdf' ? '.pdf' : '.jpg') : '',
+    }
+  })
+  const files = rows.flatMap((r) => (r.record ? { record: r.record, filename: r.filename } : []))
+  if (files.length !== records.length || people.some((p, i) => !rows[i].record && !exempt(p)))
     throw Error('Receipt list does not match the roster. Refresh the registrations.')
   const zip = new JSZip()
-  const names = records.map(
-    (f, i) =>
-      [
-        String(i + 1).padStart(2, '0'),
-        safe(role(entry, i, teamList)),
-        safe(people[i].id, 40),
-        safe(people[i].name),
-      ].join('_') + (f.mime === 'application/pdf' ? '.pdf' : '.jpg'),
-  )
   // Separate private requests keep each response within the serverless file limit.
-  for (let start = 0; start < records.length; start += 3) {
-    report('Checking receipts · ' + start + ' of ' + records.length)
+  for (let start = 0; start < files.length; start += 3) {
+    report('Checking receipts · ' + start + ' of ' + files.length)
     await Promise.all(
-      records.slice(start, start + 3).map(async (record, offset) => {
+      files.slice(start, start + 3).map(async ({ record, filename }) => {
         const blob = await receiptBlob(record)
         const bytes = await blob.arrayBuffer()
         const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
         const hex = Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('')
         if (hex !== record.hash || bytes.byteLength !== record.size || blob.type !== record.mime)
           throw Error('Receipt verification failed for ' + record.name + '. Refresh and try again.')
-        zip.file('receipts/' + names[start + offset], bytes)
+        zip.file('receipts/' + filename, bytes)
       }),
     )
   }
   report('Creating ZIP…')
-  zip.file('Verification.xlsx', await checklist(entry, records, names, teamList))
+  zip.file('Verification.xlsx', await checklist(entry, rows, teamList))
   const archive = await zip.generateAsync({ type: 'blob' })
   const link = document.createElement('a')
   link.href = URL.createObjectURL(archive)

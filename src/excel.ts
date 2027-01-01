@@ -1,5 +1,14 @@
 import ExcelJS from 'exceljs'
-import { participants, enrollment, usesTeamSheet, when, type Config, type Entry } from './domain'
+import {
+  participants,
+  enrollment,
+  exempt,
+  feeOf,
+  usesTeamSheet,
+  when,
+  type Config,
+  type Entry,
+} from './domain'
 
 export async function excel(c: Config, entries: Entry[], sportId?: string, category = '') {
   const book = new ExcelJS.Workbook()
@@ -70,7 +79,7 @@ export async function excel(c: Config, entries: Entry[], sportId?: string, categ
   ])
   sheet(
     'Overview',
-    ['Category', 'Sport', 'Entries', 'Players', 'Reserves', 'Unique paid students'],
+    ['Category', 'Sport', 'Entries', 'Players', 'Reserves', 'Unique students'],
     [21, 32, 16, 16, 16, 26],
     summary,
   )
@@ -103,7 +112,7 @@ export async function excel(c: Config, entries: Entry[], sportId?: string, categ
           p.id,
           p.name,
           ...columns.map((k) => values[k] || ''),
-          'Verified',
+          exempt(p) && !feeOf(e, p) ? 'Not required' : 'Verified',
           when(e.created),
           e.id,
         ]

@@ -14,6 +14,7 @@ import {
 import { Alert, Art, Export } from '../common'
 import {
   confirmed,
+  exempt,
   enrollment,
   participants,
   registrationStatus,
@@ -22,7 +23,7 @@ import {
   type Config,
   type Entry,
 } from '../domain'
-import type { Viewing } from './Receipts'
+import { NoReceipt, type Viewing } from './Receipts'
 import { contact, role, solo, teamList, title, type Fee, type Student } from './data'
 
 export function StatusTag({ e }: { e: Entry }) {
@@ -103,6 +104,7 @@ export function Detail({
   const at = list.findIndex((x) => x.id === e.id)
   const { phone, email } = contact(e)
   const receipts = people.flatMap((p) => fees.get(enrollment(p.id)) ?? [])
+  const expected = people.filter((p) => !exempt(p) || fees.has(enrollment(p.id))).length
   const columns = Object.keys(e.labels).filter((k) => people.some((p) => p.extra[k]))
   const answers = Object.entries(e.answers).filter(([, v]) => v)
   return (
@@ -198,7 +200,9 @@ export function Detail({
         <div className="adm-list-head">
           <h3>{solo(e) ? 'Participant' : 'Roster of ' + people.length}</h3>
           <span>
-            {receipts.length} of {people.length} receipts saved
+            {expected
+              ? receipts.length + ' of ' + expected + ' receipts saved'
+              : 'No receipt required'}
           </span>
         </div>
         <div className="adm-scroll">
@@ -255,7 +259,7 @@ export function Detail({
                           <Eye size={16} /> View
                         </button>
                       ) : (
-                        <span className="adm-status">Missing</span>
+                        <NoReceipt exempt={exempt(p)} />
                       )}
                     </td>
                   </tr>

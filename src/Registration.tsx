@@ -16,6 +16,7 @@ import {
   describe,
   draftSchema,
   enrollment,
+  exempt,
   individual,
   leader,
   participants,
@@ -108,7 +109,7 @@ export function Summary({
           {p.name} · {p.id}
         </b>
         <div className="values">{show(p.extra)}</div>
-        {evidence && (
+        {evidence && !exempt(p) && (
           <small className="proof-label">
             ERP receipt ·{' '}
             {paid?.has(enrollment(p.id))
@@ -237,6 +238,7 @@ export function Registration({
   }, [ids.join()])
   const steps = solo ? ['Details', 'Review'] : ['Captain', 'Roster', 'Review']
   const review = step === steps.length - 1
+  const paying = participants(d).filter((p) => !exempt(p)).length
   const reason = !edit && closed(c, s, data.counts[s.id])
   const patch = (p: Partial<Draft>) => set({ ...d, ...p })
   function go(i: number) {
@@ -247,7 +249,12 @@ export function Registration({
   async function next(e: FormEvent) {
     e.preventDefault()
     if (!edit && !solo && !step) {
-      if (!paid.has(enrollment(leader(d).id.trim())) && !evidence[proofKey(leader(d))]) {
+      const captain = leader(d)
+      if (
+        !exempt(captain) &&
+        !paid.has(enrollment(captain.id.trim())) &&
+        !evidence[proofKey(captain)]
+      ) {
         fail('Enter the captain’s enrollment number and attach their receipt.')
         return
       }
@@ -327,6 +334,7 @@ export function Registration({
           </div>
         ) : (
           (!solo || edit) &&
+          !exempt(p) &&
           (paid.has(enrollment(p.id.trim())) ? (
             <SavedReceipt />
           ) : (
@@ -479,7 +487,7 @@ export function Registration({
           {c.deadline && <b>Register by {when(c.deadline + '+05:30')} IST</b>}
         </div>
       )}
-      {!edit && <FeeNotice />}
+      {!edit && !!paying && <FeeNotice />}
       {reason ? (
         <Alert message={reason} />
       ) : (
@@ -557,7 +565,7 @@ export function Registration({
                   labels: Object.fromEntries(s.fields.map((f) => [f.id, f.label])),
                 }}
               />
-              {solo ? (
+              {!paying ? null : solo ? (
                 paid.has(enrollment(leader(d).id)) ? (
                   <SavedReceipt />
                 ) : (
@@ -570,8 +578,8 @@ export function Registration({
                 )
               ) : (
                 <p className="hint">
-                  {participants(d).length} individual payments · Receipts are saved privately on
-                  submission. To change a receipt, return to Captain or Roster.
+                  {paying} individual payment{paying === 1 ? '' : 's'} · Receipts are saved
+                  privately on submission. To change a receipt, return to Captain or Roster.
                 </p>
               )}
               <p className="notes">{c.instructions}</p>

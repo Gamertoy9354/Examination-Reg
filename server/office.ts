@@ -4,6 +4,7 @@ import { PDFDocument } from 'pdf-lib'
 import { z } from 'zod'
 import {
   enrollment,
+  exempt,
   participants,
   type Entry,
   type Payment,
@@ -85,10 +86,13 @@ const proof = z.object({
     .optional(),
   code: z.string().trim().max(60).optional(),
 })
+// Lists the saved receipts in roster order. Students exempt from the fee may have none.
 export function teamReceipts(entry: Entry, office: Office): ReceiptRecord[] {
   const byCode = new Map(office.fees.map((f) => [f.code, f]))
-  return participants(entry).map((person, index) => {
-    const fee = byCode.get(entry.feeKeys?.[index] || '')
+  return participants(entry).flatMap((person, index) => {
+    const key = entry.feeKeys?.[index]
+    if (!key && exempt(person)) return []
+    const fee = byCode.get(key || '')
     assert(
       fee && enrollment(fee.id) === enrollment(person.id),
       'Missing or mismatched receipt for ' + person.name,
@@ -166,7 +170,7 @@ export async function registerFees(
   e.feeKeys = []
   // Only an admin edit can retain a receipt, and only for the original enrollment.
   const retained = new Map(
-    (previous?.feeKeys || []).map((key) => {
+    (previous?.feeKeys || []).filter(Boolean).map((key) => {
       const fee = o.fees.find((f) => f.code === key)
       assert(fee, 'Original payment missing.', 409)
       return [enrollment(fee.id), key]
@@ -174,6 +178,11 @@ export async function registerFees(
   )
   for (const [i, p] of people.entries()) {
     const existing = retained.get(enrollment(p.id))
+    // An empty key keeps the list in roster order. A receipt sent anyway is still saved.
+    if (!existing && !proofs[i] && exempt(p)) {
+      e.feeKeys.push('')
+      continue
+    }
     e.feeKeys.push(existing || (await attach(p, proofs[i], o, files)).code)
   }
 }

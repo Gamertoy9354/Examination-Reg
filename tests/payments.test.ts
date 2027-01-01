@@ -44,12 +44,13 @@ test('identity-bound receipts immediately confirm rosters and photo access is is
   pdf.addPage()
   const pdfData = Buffer.from(await pdf.save()).toString('base64')
   await call('stage', { data: 'ZmFrZQ==' }, '', 400)
-  const draft = (sportId: string, id = 'ST1', name = 'Riya Shah') => ({
+  const civil = 'Civil Engineering'
+  const draft = (sportId: string, id = 'ST1', name = 'Riya Shah', branch = civil, year = '24') => ({
     sportId,
     team: '',
     division: 'Girls',
     answers: { phone: '0000000000', email: 'student@example.com' },
-    players: [{ id, name, extra: { branch: 'Pharmacy', class: '24', section: 'B', shirt: 'M' } }],
+    players: [{ id, name, extra: { branch, class: year, section: 'B', shirt: 'M' } }],
     reserves: [],
   })
   const register = (d: object, proof: object, status = 200) =>
@@ -115,7 +116,7 @@ test('identity-bound receipts immediately confirm rosters and photo access is is
   const cricketRoster = Array.from({ length: 15 }, (_, i) => ({
     id: 'ST' + (i + 1),
     name: i === 0 ? 'Riya Shah' : 'Student ' + (i + 1),
-    extra: { branch: 'Pharmacy', class: '24', section: 'B', shirt: 'L', phone: '0000000000' },
+    extra: { branch: civil, class: '24', section: 'B', shirt: 'L', phone: '0000000000' },
   }))
   const cricket = {
     sportId: 'sport-0',
@@ -207,6 +208,75 @@ test('identity-bound receipts immediately confirm rosters and photo access is is
   await call('uploadPhoto', { sportId, data }, photo, 403)
   await call('removePhoto', { id }, admin)
   assert.equal((await fetch(url + '?photo=' + id)).status, 404)
+  // Pharmacy students and class 23 register without a receipt. Everyone else still needs one.
+  const before = (await office()).fees.length
+  const free = async (id: string, branch: string, year: string, status = 200) =>
+    (
+      await call(
+        'register',
+        { draft: draft('sport-9', id, 'Exempt', branch, year), revision: 1, proofs: [null] },
+        '',
+        status,
+      )
+    ).json()
+  const pharmacist = await free('EX1', 'Pharmacy', '26')
+  assert.ok(confirmed(pharmacist))
+  assert.deepEqual(pharmacist.fees, [])
+  assert.ok(confirmed(await free('EX2', civil, '23')))
+  assert.match((await free('EX3', civil, '24', 400)).error, /attach your ERP receipt/)
+  assert.equal((await office()).fees.length, before)
+  assert.deepEqual(await manifest(pharmacist.id), [])
+  const change = (branch: string, version: number, proof: unknown, status = 200) =>
+    call(
+      'editEntry',
+      {
+        id: pharmacist.id,
+        version,
+        revision: 1,
+        draft: draft('sport-9', 'EX1', 'Exempt', branch, '26'),
+        proofs: [proof],
+      },
+      admin,
+      status,
+    )
+  await change('Pharmacy', 0, null)
+  await change(civil, 1, null, 400)
+  const fresh = await sharp({ create: { width: 48, height: 50, channels: 3, background: 'red' } })
+    .png()
+    .toBuffer()
+  await change(civil, 1, await stage(fresh.toString('base64')))
+  assert.equal((await manifest(pharmacist.id)).length, 1)
+  // A receipt that is already linked stays linked if the student later becomes exempt.
+  await change('Pharmacy', 2, null)
+  assert.equal((await manifest(pharmacist.id)).length, 1)
+  // Only the exempt players on a mixed roster may leave their receipt out.
+  const mixed = {
+    ...cricket,
+    players: cricket.players.map((p, i) => ({
+      ...p,
+      id: 'MX' + i,
+      extra: { ...p.extra, ...(i === 1 ? {} : { branch: 'Pharmacy' }) },
+    })),
+    reserves: cricket.reserves.map((p, i) => ({
+      ...p,
+      id: 'MR' + i,
+      extra: { ...p.extra, class: '23' },
+    })),
+  }
+  const none = Array(15).fill(null)
+  const refused = await call('register', { draft: mixed, revision: 1, proofs: none }, '', 400)
+  assert.match((await refused.json()).error, /^Student 2 /)
+  const own = await sharp({ create: { width: 52, height: 50, channels: 3, background: 'pink' } })
+    .png()
+    .toBuffer()
+  const proofs = [null, await stage(own.toString('base64')), ...none.slice(2)]
+  const team = await (await call('register', { draft: mixed, revision: 1, proofs })).json()
+  assert.ok(confirmed(team))
+  assert.deepEqual(
+    team.fees.map((f: { id: string; name: string }) => [f.id, f.name]),
+    [['MX1', 'Student 2']],
+  )
+  assert.equal((await manifest(team.id))[0].id, 'MX1')
   for (const action of ['catalog', 'photos']) {
     const body = await (await call(action)).text()
     for (const secret of [password, code, key.access, next, 'student@example.com', 'signingKey'])

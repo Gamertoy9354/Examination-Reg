@@ -1,4 +1,4 @@
-// A student who already has a saved receipt must never be asked for it again.
+// Students with a saved receipt are never asked for it again. Exempt students are never asked at all.
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
 import { mkdtempSync } from 'node:fs'
@@ -26,20 +26,20 @@ const click = (name) => page.getByRole('button', { name, exact: true }).click()
 const files = () => page.locator('input[type=file]')
 const saved = page.getByText('ERP fee receipt already saved')
 const home = () => page.getByText('All sports', { exact: true }).first().click()
-async function person(name, id) {
+async function person(name, id, department = 'Mechanical Engineering', year = '25') {
   await label('Full name').fill(name)
   await label('Enrollment number').fill(id)
-  await label('Department').selectOption('Pharmacy')
-  await label('Class').selectOption('25')
+  await label('Department').selectOption(department)
+  await label('Class').selectOption(year)
   await label('Division').selectOption('A')
   await label('T-shirt size').selectOption('M')
 }
-async function solo(sport, name, id) {
+async function solo(sport, name, id, ...academic) {
   await page.locator('.sport').filter({ hasText: sport }).click()
   await label('Category').selectOption('Boys')
   await label('Phone number').fill('0000000000')
   await label('Email address').fill('student@example.org')
-  await person(name, id)
+  await person(name, id, ...academic)
   await click('Review entry')
 }
 async function submit() {
@@ -97,8 +97,46 @@ try {
       .toBuffer(),
   })
   await submit()
+  await page.unroute('**/api/sports')
+  // Pharmacy students and class 23 register directly, with no mention of a receipt.
+  const notice = page.locator('.fee-notice')
+  for (const [id, ...academic] of [
+    ['250000000050', 'Pharmacy', '26'],
+    ['230000000051', 'Mechanical Engineering', '23'],
+  ]) {
+    await home()
+    await solo('Chess', 'Exempt Student', id, ...academic)
+    await page.getByRole('checkbox').waitFor()
+    assert.equal(await page.locator('.member-proof').count(), 0)
+    assert.equal(await notice.count(), 0)
+    await page.screenshot({ path: join(dir, 'exempt-' + academic[1] + '.png'), fullPage: true })
+    await submit()
+    assert.equal(await page.getByText('Submitted receipts').count(), 0)
+    assert.equal(await page.getByText(/payment code/i).count(), 0)
+  }
+  // Changing the answers hides and restores the receipt for that student only.
+  await home()
+  await page.locator('.sport').filter({ hasText: '400 Meter Relay' }).click()
+  await label('Category').selectOption('Boys')
+  await label('Team name').fill('Pharmacy 24 A')
+  await label('Captain phone').fill('0000000000')
+  await label('Captain email').fill('student@example.org')
+  await person('Exempt Captain', '250000000060', 'Pharmacy')
+  assert.equal(await files().count(), 0)
+  await label('Department').selectOption('Civil Engineering')
+  assert.equal(await files().count(), 1)
+  await label('Class').selectOption('23')
+  assert.equal(await files().count(), 0)
+  assert.equal(await notice.count(), 1)
+  await click('Continue to roster')
+  assert.equal(await files().count(), 3)
+  await label('Department').first().selectOption('Pharmacy')
+  assert.equal(await files().count(), 2)
   assert.equal(errors.length, 0)
-  console.log('PASS: saved receipts are reused across sports and teams. Screens in ' + dir)
+  console.log(
+    'PASS: saved receipts are reused across sports and teams, and exempt students skip them. Screens in ' +
+      dir,
+  )
 } catch (e) {
   console.error(e, (await page.locator('body').innerText()).slice(-700))
   process.exitCode = 1

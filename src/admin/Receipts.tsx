@@ -22,6 +22,11 @@ const bytes = (n: number) =>
   n >= 1000000 ? (n / 1000000).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1000)) + ' KB'
 
 export type Viewing = { list: Fee[]; index: number }
+export const NoReceipt = ({ exempt }: { exempt: boolean }) => (
+  <span className={'adm-status' + (exempt ? ' off' : '')}>
+    {exempt ? 'Not required' : 'Missing'}
+  </span>
+)
 export function ReceiptViewer({
   viewing: { list, index },
   show,

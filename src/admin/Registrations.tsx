@@ -4,7 +4,7 @@ import { Export, Select } from '../common'
 import { confirmed, leader, participants, when, type Config, type Entry } from '../domain'
 import { StatusTag } from './Detail'
 import { Insights } from './Insights'
-import type { Viewing } from './Receipts'
+import { NoReceipt, type Viewing } from './Receipts'
 import {
   active,
   categories,
@@ -324,7 +324,7 @@ export function Registrations({
                               <Eye size={16} /> View
                             </button>
                           ) : (
-                            <span className="adm-status">Missing</span>
+                            <NoReceipt exempt={s.exempt} />
                           )}
                         </td>
                       </tr>
