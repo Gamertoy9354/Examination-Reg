@@ -86,7 +86,11 @@ export function teamReceipts(entry: Entry, office: Office): ReceiptRecord[] {
   const byCode = new Map(office.fees.map((f) => [f.code, f]))
   return participants(entry).map((person, index) => {
     const fee = byCode.get(entry.feeKeys?.[index] || '')
-    assert(fee && same(fee, person), 'Missing or mismatched receipt for ' + person.name, 409)
+    assert(
+      fee && enrollment(fee.id) === enrollment(person.id),
+      'Missing or mismatched receipt for ' + person.name,
+      409,
+    )
     const { code, ...record } = fee
     return record
   })
@@ -205,12 +209,29 @@ export function review(o: Office, b: Record<string, unknown>) {
   }
   fee.reviewed = new Date().toISOString()
 }
-export async function registerFees(e: Entry, proofs: unknown, o: Office, files: Files) {
+export async function registerFees(
+  e: Entry,
+  proofs: unknown,
+  o: Office,
+  files: Files,
+  previous?: Entry,
+) {
   const people = participants(e)
   assert(
     Array.isArray(proofs) && proofs.length === people.length,
     'Every participant needs a ₹200 ERP receipt or private payment code.',
   )
   e.feeKeys = []
-  for (const [i, p] of people.entries()) e.feeKeys.push((await attach(p, proofs[i], o, files)).code)
+  // Only an admin edit can retain a receipt, and only for the original enrollment.
+  const retained = new Map(
+    (previous?.feeKeys || []).map((key) => {
+      const fee = o.fees.find((f) => f.code === key)
+      assert(fee, 'Original payment missing.', 409)
+      return [enrollment(fee.id), key]
+    }),
+  )
+  for (const [i, p] of people.entries()) {
+    const existing = retained.get(enrollment(p.id))
+    e.feeKeys.push(existing || (await attach(p, proofs[i], o, files)).code)
+  }
 }

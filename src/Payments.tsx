@@ -3,6 +3,7 @@ import { ReceiptText, CheckCircle2, Clock3, Copy } from 'lucide-react'
 import { Alert, Back, Export, request } from './common'
 import {
   confirmed,
+  enrollment,
   participants,
   registrationStatus,
   usesTeamSheet,
@@ -153,10 +154,19 @@ export function ReceiptInput({
 }
 const stage = async (file: File) =>
   request<{ upload: string }>('stage', { data: await fileData(file) })
-export async function proofsFor(d: Draft, values: Evidence, progress: (v: string) => void) {
+export async function proofsFor(
+  d: Draft,
+  values: Evidence,
+  progress: (v: string) => void,
+  retained?: Set<string>,
+) {
   const out = []
   const people = participants(d)
   for (const [i, p] of people.entries()) {
+    if (retained?.has(enrollment(p.id))) {
+      out.push(null)
+      continue
+    }
     const v = values[proofKey(p)]
     if (!v) throw Error('Attach a receipt for ' + p.name)
     progress('Checking receipt ' + (i + 1) + ' of ' + people.length + '…')
@@ -183,10 +193,12 @@ export function Status({ config, route }: { config: Config; route: string }) {
           id,
           access,
           index,
+          version: entry?.version ?? 0,
           proof: file ? await stage(file) : undefined,
         }),
       )
     } catch (e) {
+      if (!file) set(undefined)
       fail((e as Error).message)
     } finally {
       work(false)

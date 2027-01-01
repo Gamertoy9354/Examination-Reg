@@ -89,6 +89,12 @@ The layouts in `public/team-forms.pdf` come from pages 2 and 3 of the college no
 
 In **Admin → Registrations**, refresh to include new entries. Select a sport and category for the PDF or Excel export. Combined Excel reports have an overview and separate sheets per category. Only confirmed entries are exported. Search filters the list only. Expand a record to reprint a receipt. Names using scripts beyond the bundled Roboto font may need additional PDF fonts.
 
+### Correcting registrations
+
+Expand a team or individual entry in **Admin → Registrations → Current**. **Edit registration** opens the full form, including each participant and their T-shirt size. Edits use the sport’s current fields and rules and can be saved after the public deadline. Confirm corrections with the student before saving. Changing the name alone keeps the payment attached to its original enrollment and leaves the payment record’s name intact. A new enrollment requires that student’s own receipt or payment code. If the captain or individual enrollment changes, copy the replacement private status link shown after saving and give it only to the new contact.
+
+**Delete registration** moves the entry to **Deleted**, disables its private status link, excludes it from reports and frees its active slots. The registration and private payment records remain in the database. To reverse a deletion, expand the entry in **Deleted** and click **Restore registration**. Restoration checks capacity, duplicate enrollment and cross-sport limits. A previously cancelled entry returns as cancelled.
+
 ## Fee verification and photography
 
 - In team events, enter each enrollment number and attach that student’s receipt below their details on **Captain** or **Roster**. The same controls appear for all reserves. Individual competitors attach theirs on **Review**. Selected files stay in the tab until submission. A successful submission links every student to their private payment record in the database.

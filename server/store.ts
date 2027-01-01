@@ -49,7 +49,8 @@ export interface Store {
       matching: (ids: string[]) => Promise<Entry[]>,
       office: Office,
       files: Files,
-    ) => Promise<{ entry?: Entry; config?: Config }>,
+      getEntry: (id: string) => Promise<Entry | undefined>,
+    ) => Promise<{ entry?: Entry; config?: Config; replace?: Entry }>,
   ): Promise<void>
 }
 export const pageSize = 100
@@ -248,6 +249,9 @@ export function database(url: string): Store {
               await tx`delete from sports_week.files where id=${id}`
             },
           },
+          async (id) =>
+            (await tx`select data from sports_week.registrations where id=${id} for update`)[0]
+              ?.data,
         )
         if (JSON.stringify(office) !== old)
           await tx`update sports_week.office set data=${JSON.stringify(office)}::text::jsonb where id=1`
@@ -255,8 +259,12 @@ export function database(url: string): Store {
           const e = result.entry
           await tx`insert into sports_week.registrations (id, students, data) values (${e.id},${students(e)}::text[],${JSON.stringify(e)}::text::jsonb)`
         }
+        if (result.replace) {
+          const e = result.replace
+          await tx`update sports_week.registrations set students=${students(e)}::text[], data=${JSON.stringify(e)}::text::jsonb where id=${e.id}`
+        }
         update(state, result)
-        if (result.config || result.entry || old !== JSON.stringify(office))
+        if (result.config || result.entry || result.replace || old !== JSON.stringify(office))
           await tx`update sports_week.settings set data=${JSON.stringify(state)}::text::jsonb where id=1`
       })
     },

@@ -136,6 +136,56 @@ test('only verified, identity-bound payments confirm rosters and photo access is
   await call('admin', {}, photo, 401)
   await call('receipt', { file: next }, photo, 401)
   await call('teamReceipts', key, photo, 401)
+  const edit = {
+    id: entry.id,
+    version: 0,
+    revision: 1,
+    draft: draft('sport-5', 'ST1', 'Riya M Shah'),
+    proofs: [null],
+  }
+  for (const action of ['editEntry', 'deleteEntry', 'restoreEntry']) {
+    await call(action, edit, '', 401)
+    await call(action, edit, photo, 401)
+  }
+  await call('editEntry', edit, admin)
+  await call('editEntry', edit, admin, 409)
+  await call('teamReceipts', { id: entry.id, version: 0 }, admin, 409)
+  await call('replace', { ...key, index: 0, version: 0 }, '', 409)
+  const updated = await (await call('status', key)).json()
+  assert.equal(updated.players[0].name, 'Riya M Shah')
+  assert.equal(updated.fees[0].code, code)
+  assert.equal((await manifest(entry.id))[0].file, next)
+  await call('editEntry', { ...edit, version: 1, draft: draft('sport-5', 'NEW') }, admin, 400)
+  await call('deleteEntry', { id: entry.id, version: 1 }, admin)
+  await call('status', key, '', 404)
+  assert.equal((await db.read()).counts['sport-5'], 0)
+  assert.ok(
+    confirmed(await (await call('status', { id: second.id, access: second.access })).json()),
+  )
+  await call('restoreEntry', { id: entry.id, version: 2 }, admin)
+  assert.ok(confirmed(await (await call('status', key)).json()))
+  assert.equal((await db.read()).counts['sport-5'], 1)
+  await call('deleteEntry', { id: entry.id, version: 3 }, admin)
+  const again = await (await register(draft('sport-5'), { code })).json()
+  await call('restoreEntry', { id: entry.id, version: 4 }, admin, 409)
+  const switched = await (
+    await call(
+      'editEntry',
+      {
+        ...edit,
+        id: again.id,
+        draft: draft('sport-5', 'ST2', 'Another Student'),
+        proofs: [{ code: pending.fees[0].code }],
+      },
+      admin,
+    )
+  ).json()
+  await call('status', { id: again.id, access: again.access }, '', 404)
+  const changed = await (await call('status', { id: again.id, access: switched.newAccess })).json()
+  assert.equal(changed.fees[0].status, 'pending')
+  assert.equal(changed.fees[0].id, 'ST2')
+  await call('restoreEntry', { id: entry.id, version: 4 }, admin)
+  assert.equal((await db.read()).counts['sport-5'], 2)
   await call('reviewFee', approve, photo, 401)
   await call('uploadPhoto', { sportId: 'sport-1', data }, photo, 403)
   await call('uploadPhoto', { sportId, data: pdfData }, photo, 400)

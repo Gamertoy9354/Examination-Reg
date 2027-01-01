@@ -7,6 +7,7 @@ import {
   customShirt,
   describe,
   draftSchema,
+  enrollment,
   individual,
   leader,
   participants,
@@ -55,7 +56,7 @@ function Questions({
           />
           {other && (
             <Input
-              label="Specify your size"
+              label="Specify your T-shirt size"
               required
               value={input.value.slice(6)}
               set={(v) => input.set('Other:' + v)}
@@ -134,21 +135,71 @@ export function Summary({
     </div>
   )
 }
-export function Registration({ data, s }: { data: Catalog; s: Sport }) {
+type EditRegistration = {
+  entry: Entry
+  cancel: () => void
+  saved: (access?: string) => Promise<void>
+}
+
+function editableDraft(entry: Entry, sport: Sport): Draft {
+  function answers(values: Values, scope: Field['scope']) {
+    const selected: Values = {}
+    for (const field of sport.fields.filter((f) => f.scope === scope)) {
+      const value = values[field.id]
+      if (value)
+        selected[field.id] =
+          customShirt(field) && !split(field.options).includes(value)
+            ? 'Other:' + shirtText(value)
+            : value
+    }
+    return selected
+  }
+  const person = (p: Person): Person => ({ ...p, extra: answers(p.extra, 'member') })
+  const players = entry.players.map(person)
+  if (entry.leader) players.unshift(person(entry.leader))
+  const leader = sport.separate ? players.shift() : undefined
+  const reserves = entry.reserves.map(person)
+  while (players.length < sport.min) players.push(blank())
+  while (reserves.length < sport.rmin) reserves.push(blank())
+  return {
+    sportId: sport.id,
+    team: entry.team,
+    division: entry.division,
+    answers: answers(entry.answers, 'entry'),
+    leader,
+    players,
+    reserves,
+  }
+}
+
+export function Registration({
+  data,
+  s,
+  edit,
+}: {
+  data: Catalog
+  s: Sport
+  edit?: EditRegistration
+}) {
   const c = data.config
   const teamList = usesTeamSheet(s)
   const solo = individual(s),
     divisions = split(s.divisions),
     member = s.fields.filter((f) => f.scope === 'member')
-  const [d, set] = useState<Draft>(() => ({
-    team: '',
-    sportId: s.id,
-    division: divisions.length === 1 ? divisions[0] : '',
-    answers: {},
-    players: Array.from({ length: s.min }, blank),
-    reserves: Array.from({ length: s.rmin }, blank),
-    leader: s.separate ? blank() : undefined,
-  }))
+  const retained = new Map(edit?.entry.fees?.map((f) => [enrollment(f.id), f]))
+  const [d, set] = useState<Draft>(() =>
+    edit
+      ? editableDraft(edit.entry, s)
+      : {
+          team: '',
+          sportId: s.id,
+          division: divisions.length === 1 ? divisions[0] : '',
+          answers: {},
+          players: Array.from({ length: s.min }, blank),
+          reserves: Array.from({ length: s.rmin }, blank),
+          leader: s.separate ? blank() : undefined,
+        },
+  )
   const [step, move] = useState(0),
     [busy, work] = useState(false),
     [error, fail] = useState(''),
@@ -157,7 +208,7 @@ export function Registration({ data, s }: { data: Catalog; s: Sport }) {
     [paste, type] = useState('')
   const steps = solo ? ['Details', 'Review'] : ['Captain', 'Roster', 'Review']
   const review = step === steps.length - 1
-  const reason = closed(c, s, data.counts[s.id])
+  const reason = !edit && closed(c, s, data.counts[s.id])
   const patch = (p: Partial<Draft>) => set({ ...d, ...p })
   function go(i: number) {
     move(i)
@@ -166,7 +217,7 @@ export function Registration({ data, s }: { data: Catalog; s: Sport }) {
   }
   async function next(e: FormEvent) {
     e.preventDefault()
-    if (!solo && !step) {
+    if (!edit && !solo && !step) {
       if (!evidence[proofKey(leader(d))]) {
         fail('Enter the captain’s enrollment number and attach their receipt or payment code.')
         return
@@ -186,15 +237,26 @@ export function Registration({ data, s }: { data: Catalog; s: Sport }) {
       fail(issue)
       return
     }
-    if (!review) {
+    if (!edit && !review) {
       set(parsed.data)
       go(step + 1)
       return
     }
     work(true)
     try {
-      const proofs = await proofsFor(d, evidence, report)
+      const proofs = await proofsFor(parsed.data, evidence, report, new Set(retained.keys()))
       report('Submitting…')
+      if (edit) {
+        const { newAccess } = await request<{ newAccess?: string }>('editEntry', {
+          id: edit.entry.id,
+          version: edit.entry.version ?? 0,
+          draft: parsed.data,
+          revision: data.revision,
+          proofs,
+        })
+        await edit.saved(newAccess)
+        return
+      }
       const result = await request<Entry>('register', { draft: d, revision: data.revision, proofs })
       location.hash = 'status/' + result.id + '/' + result.access
       window.scrollTo(0, 0)
@@ -205,6 +267,7 @@ export function Registration({ data, s }: { data: Catalog; s: Sport }) {
     }
   }
   function fields(p: Person, update: (p: Person) => void) {
+    const saved = retained.get(enrollment(p.id.trim()))
     return (
       <>
         <div className="grid">
@@ -224,7 +287,15 @@ export function Registration({ data, s }: { data: Catalog; s: Sport }) {
           />
           <Questions fields={member} values={p.extra} set={(extra) => update({ ...p, extra })} />
         </div>
-        {!solo && <ReceiptInput key={proofKey(p)} person={p} values={evidence} set={attach} />}
+        {saved ? (
+          <div className="member-proof">
+            Saved ERP receipt · {saved.name} · {saved.id} · {saved.status}
+          </div>
+        ) : (
+          (!solo || edit) && (
+            <ReceiptInput key={proofKey(p)} person={p} values={evidence} set={attach} />
+          )
+        )}
       </>
     )
   }
@@ -232,7 +303,7 @@ export function Registration({ data, s }: { data: Catalog; s: Sport }) {
     const people = d[k],
       start = k === 'players' && !s.separate ? 1 : 0,
       role = k === 'players' ? 'Player' : 'Reserve'
-    if (max <= start) return null
+    if (max <= start && people.length <= start) return null
     return (
       <>
         {people.map((p, i) =>
@@ -317,7 +388,22 @@ export function Registration({ data, s }: { data: Catalog; s: Sport }) {
   }
   return (
     <div className="narrow">
-      <Back />
+      {edit ? (
+        <>
+          <button className="secondary" disabled={busy} onClick={edit.cancel}>
+            Cancel editing
+          </button>
+          <h2>Edit registration</h2>
+          <p>Reference · {edit.entry.id}</p>
+          <p className="hint">
+            Payments stay with their enrollment numbers. Verify name corrections against ERP. A new
+            enrollment needs its own receipt or payment code. Changing the captain or individual
+            enrollment replaces the private status link.
+          </p>
+        </>
+      ) : (
+        <Back />
+      )}
       <div className="panel intro">
         <Art i={s.art} />
         <div>
@@ -328,47 +414,51 @@ export function Registration({ data, s }: { data: Catalog; s: Sport }) {
           <b>{size(s)}</b>
         </div>
       </div>
-      <div className="hint stack">
-        {!solo && (
-          <b>
-            {s.separate
-              ? 'Captain is separate from the playing roster.'
-              : 'The captain counts as player 1.'}{' '}
-            Only the captain submits the team.
-          </b>
-        )}
-        {teamList && (
-          <span>
-            Enter the vice-captain first after the captain. They appear on row 2 of the printed team
-            list.
-          </span>
-        )}
-        {s.notes && <span className="notes">{s.notes}</span>}
-        {s.unique && <span>One entry per student for this sport.</span>}
-        {!!c.maxSports && <span>Maximum sports per student · {c.maxSports}</span>}
-        {s.rules.map((r, i) => (
-          <span key={i}>{describe(s, r)}</span>
-        ))}
-        {c.deadline && <b>Register by {when(c.deadline + '+05:30')} IST</b>}
-      </div>
-      <FeeNotice />
+      {!edit && (
+        <div className="hint stack">
+          {!solo && (
+            <b>
+              {s.separate
+                ? 'Captain is separate from the playing roster.'
+                : 'The captain counts as player 1.'}{' '}
+              Only the captain submits the team.
+            </b>
+          )}
+          {teamList && (
+            <span>
+              Enter the vice-captain first after the captain. They appear on row 2 of the printed
+              team list.
+            </span>
+          )}
+          {s.notes && <span className="notes">{s.notes}</span>}
+          {s.unique && <span>One entry per student for this sport.</span>}
+          {!!c.maxSports && <span>Maximum sports per student · {c.maxSports}</span>}
+          {s.rules.map((r, i) => (
+            <span key={i}>{describe(s, r)}</span>
+          ))}
+          {c.deadline && <b>Register by {when(c.deadline + '+05:30')} IST</b>}
+        </div>
+      )}
+      {!edit && <FeeNotice />}
       {reason ? (
         <Alert message={reason} />
       ) : (
         <form onSubmit={next}>
-          <div className="steps">
-            {steps.map((name, i) => (
-              <button
-                type="button"
-                key={name}
-                disabled={i >= step || busy}
-                onClick={() => go(i)}
-                className={i === step ? 'current' : ''}
-              >
-                {i + 1}. {name}
-              </button>
-            ))}
-          </div>
+          {!edit && (
+            <div className="steps">
+              {steps.map((name, i) => (
+                <button
+                  type="button"
+                  key={name}
+                  disabled={i >= step || busy}
+                  onClick={() => go(i)}
+                  className={i === step ? 'current' : ''}
+                >
+                  {i + 1}. {name}
+                </button>
+              ))}
+            </div>
+          )}
           {step === 0 ? (
             <>
               <section className="panel">
@@ -404,6 +494,12 @@ export function Registration({ data, s }: { data: Catalog; s: Sport }) {
                   patch(s.separate ? { leader: v } : { players: [v, ...d.players.slice(1)] }),
                 )}
               </section>
+              {edit && !solo && (
+                <>
+                  {group('players', s.min, s.max)}
+                  {group('reserves', s.rmin, s.rmax)}
+                </>
+              )}
             </>
           ) : review ? (
             <>
@@ -473,6 +569,11 @@ export function Registration({ data, s }: { data: Catalog; s: Sport }) {
           )}
           <Alert message={error} />
           <div className="actions">
+            {edit && (
+              <button type="button" className="secondary" disabled={busy} onClick={edit.cancel}>
+                Cancel
+              </button>
+            )}
             {step > 0 && (
               <button
                 type="button"
@@ -486,11 +587,13 @@ export function Registration({ data, s }: { data: Catalog; s: Sport }) {
             <button className="primary" disabled={busy}>
               {busy
                 ? progress || 'Submitting…'
-                : review
-                  ? 'Submit registration'
-                  : step === 0 && !solo
-                    ? 'Continue to roster'
-                    : 'Review entry'}
+                : edit
+                  ? 'Save registration'
+                  : review
+                    ? 'Submit registration'
+                    : step === 0 && !solo
+                      ? 'Continue to roster'
+                      : 'Review entry'}
               <ArrowRight size={18} />
             </button>
           </div>

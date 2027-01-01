@@ -87,9 +87,14 @@ export function localStore(dir = join(homedir(), '.kaushalya-dev')): Store {
               delete file.files[id]
             },
           },
+          async (id) => file.entries.find((e) => e.id === id),
         )
         update(file.state, result)
         if (result.entry) file.entries.push(result.entry)
+        if (result.replace) {
+          const replacement = result.replace
+          file.entries = file.entries.map((e) => (e.id === replacement.id ? replacement : e))
+        }
         save(file)
       })
       queue = next.catch(() => {})

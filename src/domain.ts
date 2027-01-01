@@ -81,6 +81,8 @@ export type Draft = {
   reserves: Person[]
 }
 export type Entry = Draft & {
+  version?: number
+  deleted?: boolean
   access?: string
   feeKeys?: string[]
   fees?: StudentFee[]
@@ -117,17 +119,20 @@ export const participants = (e: Draft) => [
 ]
 export const enrollment = (id: string) => id.toUpperCase().replace(/[-/]/g, '')
 export const confirmed = (e: Entry) =>
+  !e.deleted &&
   !e.cancelled &&
   e.fees?.length === participants(e).length &&
   e.fees.every((f) => f.status === 'approved')
 export const registrationStatus = (e: Entry) =>
-  e.cancelled
-    ? 'Cancelled'
-    : confirmed(e)
-      ? 'Confirmed'
-      : e.fees?.some((f) => f.status === 'rejected')
-        ? 'Receipt rejected'
-        : 'Pending verification'
+  e.deleted
+    ? 'Deleted'
+    : e.cancelled
+      ? 'Cancelled'
+      : confirmed(e)
+        ? 'Confirmed'
+        : e.fees?.some((f) => f.status === 'rejected')
+          ? 'Receipt rejected'
+          : 'Pending verification'
 export type Catalog = { config: Config; revision: number; counts: Record<string, number> }
 export const split = (s: string) =>
   s

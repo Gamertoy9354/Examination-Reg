@@ -27,12 +27,12 @@ function checklist(entry: Entry, records: ReceiptRecord[], filenames: string[], 
       printTitlesRow: '1:4',
     },
   })
-  sheet.columns = [6, 19, 22, 29, 15, 25, 29, 29, 36, 48, 19, 30].map((width) => ({ width }))
+  sheet.columns = [6, 19, 22, 29, 15, 25, 29, 29, 36, 48, 29, 19, 30].map((width) => ({ width }))
   const title = entry.team || leader(entry).name
   const approved = records.filter((f) => f.status === 'approved').length
   const total = records.length
   const banner = (row: number, value: string, dark = false) => {
-    sheet.mergeCells(row, 1, row, 12)
+    sheet.mergeCells(row, 1, row, 13)
     const cell = sheet.getCell(row, 1)
     cell.value = value
     cell.font = {
@@ -78,6 +78,7 @@ function checklist(entry: Entry, records: ReceiptRecord[], filenames: string[], 
     'Reviewed (IST)',
     'Rejection reason',
     'Receipt file',
+    'Name on payment record',
     'Rechecked by',
     'Notes',
   ])
@@ -94,6 +95,7 @@ function checklist(entry: Entry, records: ReceiptRecord[], filenames: string[], 
       f.reviewed ? when(f.reviewed) : '',
       f.reason || '',
       filenames[i],
+      f.name,
       '',
       '',
     ])
@@ -117,7 +119,7 @@ function checklist(entry: Entry, records: ReceiptRecord[], filenames: string[], 
       }
     })
   })
-  sheet.autoFilter = 'A4:L' + sheet.rowCount
+  sheet.autoFilter = 'A4:M' + sheet.rowCount
   return book.xlsx.writeBuffer()
 }
 
@@ -126,7 +128,10 @@ export async function exportTeamReceipts(
   teamList: boolean,
   report: (progress: string) => void,
 ) {
-  const records = await request<ReceiptRecord[]>('teamReceipts', { id: entry.id })
+  const records = await request<ReceiptRecord[]>('teamReceipts', {
+    id: entry.id,
+    version: entry.version ?? 0,
+  })
   const people = participants(entry)
   if (
     records.length !== people.length ||

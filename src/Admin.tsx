@@ -1,5 +1,15 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Copy, FileArchive, LogOut, Pencil, Plus, RefreshCw, ShieldCheck } from 'lucide-react'
+import {
+  Copy,
+  FileArchive,
+  LogOut,
+  Pencil,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+  Trash2,
+  Undo2,
+} from 'lucide-react'
 import { Alert, Art, Back, Export, Input, Select, request } from './common'
 import {
   individual,
@@ -13,7 +23,7 @@ import {
   type Sport,
 } from './domain'
 import { makeSport } from './defaults'
-import { Summary } from './Registration'
+import { Registration, Summary } from './Registration'
 import { Editor } from './Editor'
 import { FeeQueue } from './Payments'
 import { ManagePhotos } from './Photos'
@@ -61,10 +71,14 @@ export default function Admin() {
   const [tab, choose] = useState('Registrations'),
     [edit, open] = useState<Sport | 'settings'>()
   const [entries, set] = useState<Entry[]>([]),
+    [editing, editEntry] = useState<Entry>(),
+    [deleted, showDeleted] = useState(false),
+    [newLink, link] = useState(''),
     [filter, select] = useState(''),
     [search, query] = useState('')
   async function refresh(login?: FormEvent) {
     login?.preventDefault()
+    link('')
     fail('')
     note('')
     working(true)
@@ -115,6 +129,59 @@ export default function Admin() {
       </form>
     )
   const c = state.config
+  const editingSport = c.sports.find((s) => s.id === editing?.sportId)
+  function changeEditor(entry?: Entry) {
+    editEntry(entry)
+    link('')
+    fail('')
+    note('')
+    window.scrollTo(0, 0)
+  }
+  if (editing && editingSport)
+    return (
+      <Registration
+        key={editing.id}
+        data={state}
+        s={editingSport}
+        edit={{
+          entry: editing,
+          cancel: () => changeEditor(),
+          saved: async (access) => {
+            changeEditor()
+            await refresh()
+            note('Registration saved.')
+            if (access) link(location.href.split('#')[0] + '#status/' + editing.id + '/' + access)
+          },
+        }}
+      />
+    )
+  async function toggleDeleted(e: Entry) {
+    if (
+      !e.deleted &&
+      !confirm(
+        'Delete ' +
+          (e.team || leader(e).name) +
+          ' from ' +
+          e.sport +
+          '? This removes the registration from reports and frees active slots. You can restore it from Deleted. Payments are kept.',
+      )
+    )
+      return
+    working(true)
+    try {
+      await request(e.deleted ? 'restoreEntry' : 'deleteEntry', {
+        id: e.id,
+        version: e.version ?? 0,
+      })
+      await refresh()
+      note(e.deleted ? 'Registration restored.' : 'Registration moved to Deleted.')
+    } catch (error) {
+      fail((error as Error).message)
+    } finally {
+      working(false)
+      window.scrollTo(0, 0)
+    }
+  }
   if (edit)
     return (
       <Editor
@@ -129,7 +196,10 @@ export default function Admin() {
       />
     )
   const filtered = entries.filter(
-    (e) => (!filter || filter === e.sportId) && (!category || category === e.division),
+    (e) =>
+      !!e.deleted === deleted &&
+      (!filter || filter === e.sportId) &&
+      (!category || category === e.division),
   )
   const ready = filtered.filter(confirmed)
   const visible = filtered.filter((e) =>
@@ -147,6 +217,7 @@ export default function Admin() {
           onClick={async () => {
             try {
               await request('logout')
+              link('')
               update(undefined)
               set([])
               setOffice({ fees: [], photos: [], accounts: [] })
@@ -167,6 +238,7 @@ export default function Admin() {
             key={t}
             aria-pressed={tab === t}
             onClick={() => {
+              link('')
               note('')
               if (t === 'Event settings') editor('settings')
               else choose(t)
@@ -178,6 +250,29 @@ export default function Admin() {
       </div>
       <Alert message={error} />
       {message && <p className="hint">{message}</p>}
+      {newLink && (
+        <div className="panel stack">
+          <strong>The old status link has been disabled.</strong>
+          <label>
+            Save this new private link for the current captain or participant before leaving this
+            page.
+            <input readOnly value={newLink} onFocus={(e) => e.target.select()} />
+          </label>
+          <button
+            className="secondary"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(newLink)
+                note('Private link copied.')
+              } catch {
+                fail('Select and copy the link manually.')
+              }
+            }}
+          >
+            <Copy size={16} /> Copy private link
+          </button>
+        </div>
+      )}
       {tab === 'Payments' ? (
         <FeeQueue fees={office.fees} refresh={refresh} />
       ) : tab === 'Photos' ? (
@@ -185,6 +280,14 @@ export default function Admin() {
       ) : tab === 'Registrations' ? (
         <>
           <section className="panel stack">
+            <div className="tabs">
+              <button aria-pressed={!deleted} onClick={() => showDeleted(false)}>
+                Current
+              </button>
+              <button aria-pressed={deleted} onClick={() => showDeleted(true)}>
+                Deleted ({entries.filter((e) => e.deleted).length})
+              </button>
+            </div>
             <div className="between">
               <h3>
                 {filtered.length} entries · {filtered.reduce((n, e) => n + roster(e).length, 0)}{' '}
@@ -228,13 +331,15 @@ export default function Admin() {
                 placeholder="Student, enrollment, team or reference"
               />
             </div>
-            <div className="row wrap-row">
-              <Export config={c} entries={ready} sportId={filter} category={category} />
-              <small>
-                Reports include {ready.length} confirmed entries for the selected category and
-                sport. Search only filters the list.
-              </small>
-            </div>
+            {!deleted && (
+              <div className="row wrap-row">
+                <Export config={c} entries={ready} sportId={filter} category={category} />
+                <small>
+                  Reports include {ready.length} confirmed entries for the selected category and
+                  sport. Search only filters the list.
+                </small>
+              </div>
+            )}
           </section>
           {!visible.length && <p>No registrations found.</p>}
           {visible.map((e) => {
@@ -249,13 +354,40 @@ export default function Admin() {
                   {e.sport} · {e.division} · {e.team || leader(e).name} · {when(e.created)} IST
                 </summary>
                 <p>Reference · {e.id}</p>
+                <div className="row wrap-row">
+                  {!e.deleted && sport && (
+                    <button className="secondary" disabled={busy} onClick={() => changeEditor(e)}>
+                      <Pencil size={16} /> Edit registration
+                    </button>
+                  )}
+                  <button
+                    className={e.deleted ? 'secondary' : 'danger'}
+                    disabled={busy}
+                    onClick={() => toggleDeleted(e)}
+                  >
+                    {e.deleted ? (
+                      <>
+                        <Undo2 size={16} />
+                        Restore registration
+                      </>
+                    ) : (
+                      <>
+                        <Trash2 size={16} />
+                        Delete registration
+                      </>
+                    )}
+                  </button>
+                </div>
                 <Summary e={e} teamList={teamList} />
-                {!!e.fees?.length && (e.fees.length > 1 || (sport && !individual(sport))) && (
-                  <TeamReceipts entry={e} teamList={teamList} />
-                )}
+                {!e.deleted &&
+                  !!e.fees?.length &&
+                  (e.fees.length > 1 || (sport && !individual(sport))) && (
+                    <TeamReceipts entry={e} teamList={teamList} />
+                  )}
                 {confirmed(e) ? (
                   <Export config={c} entries={[e]} receipt />
                 ) : (
+                  !e.deleted &&
                   !e.cancelled && (
                     <>
                       <p>
@@ -273,7 +405,7 @@ export default function Admin() {
                             )
                           )
                             try {
-                              await request('cancelPending', { id: e.id })
+                              await request('cancelPending', { id: e.id, version: e.version ?? 0 })
                               await refresh()
                             } catch (e) {
                               fail((e as Error).message)

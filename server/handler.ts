@@ -12,6 +12,9 @@ import {
   customShirt,
   shirtText,
   confirmed,
+  leader,
+  type Sport,
+  type Draft,
   type Entry,
 } from '../src/domain.js'
 import { students, type Store, pageSize, StorageFull } from './store.js'
@@ -74,6 +77,44 @@ async function body(req: IncomingMessage & { body?: unknown }) {
   return value as Record<string, unknown>
 }
 
+async function checkRoster(
+  d: Draft,
+  sport: Sport,
+  maxSports: number,
+  matching: (ids: string[]) => Promise<Entry[]>,
+  cancelled: string[],
+  exclude?: string,
+) {
+  const ids = roster(d).map((p) => enrollment(p.id))
+  const previous =
+    sport.unique || maxSports
+      ? (await matching(ids)).filter(
+          (e) => !e.deleted && e.id !== exclude && !cancelled.includes(e.id),
+        )
+      : []
+  if (sport.unique)
+    assert(
+      !previous.some((e) => e.sportId === sport.id),
+      'A student on this roster is already registered for this sport.',
+      409,
+    )
+  if (maxSports)
+    for (const id of ids) {
+      const involved = new Set(
+        previous.filter((e) => students(e).includes(id)).map((e) => e.sportId),
+      )
+      involved.add(sport.id)
+      assert(involved.size <= maxSports, 'A student exceeds the maximum number of sports.', 409)
+    }
+}
+function checkVersion(entry: Entry | undefined, version: unknown): asserts entry is Entry {
+  assert(entry, 'Registration unavailable.', 404)
+  assert(
+    (entry.version ?? 0) === version,
+    'This registration has changed. Refresh the list before continuing.',
+    409,
+  )
+}
 export function handler(db: Store, secret: string, local = false) {
   const mac = (s: string) => createHmac('sha256', secret).update(s).digest('hex')
   const failed = new Map<string, number>()
@@ -202,16 +243,22 @@ export function handler(db: Store, secret: string, local = false) {
         limit('status', 90)
         const entry = await db.entry(String(b.id))
         assert(
-          entry?.access && typeof b.access === 'string' && equal(entry.access, b.access),
+          entry?.access &&
+            !entry.deleted &&
+            typeof b.access === 'string' &&
+            equal(entry.access, b.access),
           'Check your private registration link.',
           404,
         )
         if (b.action === 'replace') {
-          await db.write(async (_s, _m, o, files) => {
+          checkVersion(entry, b.version ?? 0)
+          await db.write(async (_s, _m, o, files, getEntry) => {
+            const current = await getEntry(entry.id)
+            checkVersion(current, entry.version ?? 0)
             const i = Number(b.index)
             const fee = o.fees.find((f) => f.code === entry.feeKeys?.[i])
             assert(fee && !o.cancelled.includes(entry.id), 'Registration unavailable.')
-            await attach(participants(entry)[i], b.proof, o, files, fee)
+            await attach({ id: fee.id, name: fee.name, extra: {} }, b.proof, o, files, fee)
             return {}
           })
         }
@@ -226,7 +273,7 @@ export function handler(db: Store, secret: string, local = false) {
           counts: Object.fromEntries(sports.map((x) => [x.id, s.counts[x.id] || 0])),
         })
       }
-      if (b.action === 'register') {
+      async function submit(editing: boolean) {
         const data = draftSchema.safeParse(b.draft)
         assert(
           data.success,
@@ -235,7 +282,17 @@ export function handler(db: Store, secret: string, local = false) {
         const d = data.data
         let result: Entry | undefined
         limit('registrations', 40)
-        await db.write(async ({ config, revision, counts }, matching, o, files) => {
+        let newAccess: string | undefined
+        await db.write(async ({ config, revision, counts }, matching, o, files, getEntry) => {
+          let original: Entry | undefined
+          if (editing) {
+            original = await getEntry(String(b.id))
+            checkVersion(original, b.version)
+            assert(
+              !original.deleted && d.sportId === original.sportId,
+              'Edit the active registration in its original sport.',
+            )
+          }
           assert(
             b.revision === revision,
             'Rules have changed. Reload and check the new rules.',
@@ -243,52 +300,36 @@ export function handler(db: Store, secret: string, local = false) {
           )
           const sport = config.sports.find((s) => s.id === d.sportId)
           assert(sport, 'Sport unavailable.')
-          const error = closed(config, sport, counts[sport.id]) || problem(sport, d)
+          const error = (!editing && closed(config, sport, counts[sport.id])) || problem(sport, d)
           assert(!error, error || 'Invalid entry.')
-          const ids = roster(d).map((p) => enrollment(p.id))
-          const previous =
-            sport.unique || config.maxSports
-              ? (await matching(ids)).filter((e) => !o.cancelled.includes(e.id))
-              : []
-          if (sport.unique)
-            assert(
-              !previous.some((e) => e.sportId === sport.id),
-              'A student on this roster is already registered for this sport.',
-              409,
-            )
-          if (config.maxSports)
-            for (const id of ids) {
-              const involved = new Set(
-                previous.filter((e) => students(e).includes(id)).map((e) => e.sportId),
-              )
-              involved.add(sport.id)
-              assert(
-                involved.size <= config.maxSports,
-                'A student exceeds the maximum number of sports.',
-                409,
-              )
-            }
+          if (!original || !o.cancelled.includes(original.id))
+            await checkRoster(d, sport, config.maxSports, matching, o.cancelled, original?.id)
+          if (original && enrollment(leader(original).id) !== enrollment(leader(d).id))
+            newAccess = random()
           if (sport.fields.some(customShirt)) {
             for (const p of participants(d))
               if (p.extra.shirt) p.extra.shirt = shirtText(p.extra.shirt)
           }
           result = {
             ...d,
-            access: random(),
-            id: Date.now() + '-' + randomBytes(6).toString('hex').toUpperCase(),
-            created: new Date().toISOString(),
+            access: newAccess || original?.access || random(),
+            version: original ? (original.version ?? 0) + 1 : 0,
+            id: original?.id || Date.now() + '-' + randomBytes(6).toString('hex').toUpperCase(),
+            created: original?.created || new Date().toISOString(),
             sport: sport.name,
             category: sport.category,
             notes: sport.notes,
             labels: Object.fromEntries(sport.fields.map((f) => [f.id, f.label])),
           }
-          await registerFees(result, b.proofs, o, files)
+          await registerFees(result, b.proofs, o, files, original)
           const entry = result
+          if (editing) return { replace: entry }
           result = view(entry, o, true)
           return { entry }
         })
-        return send(result)
+        return send(editing ? { newAccess } : result)
       }
+      if (b.action === 'register') return await submit(false)
       if (b.action === 'logout') {
         cookie()
         return send({})
@@ -319,6 +360,34 @@ export function handler(db: Store, secret: string, local = false) {
         401,
       )
       if (b.action === 'admin') return send(await db.read())
+      if (b.action === 'editEntry') return await submit(true)
+      if (b.action === 'deleteEntry' || b.action === 'restoreEntry') {
+        const deleting = b.action === 'deleteEntry'
+        await db.write(async (state, matching, o, _files, getEntry) => {
+          const entry = await getEntry(String(b.id))
+          checkVersion(entry, b.version)
+          assert(!!entry.deleted !== deleting, 'Refresh the registrations.', 409)
+          if (!o.cancelled.includes(entry.id)) {
+            const count = state.counts[entry.sportId] ?? 0
+            if (!deleting) {
+              const sport = state.config.sports.find((s) => s.id === entry.sportId)
+              assert(sport, 'Sport unavailable.')
+              assert(!sport.limit || count < sport.limit, 'Event full.', 409)
+              await checkRoster(
+                entry,
+                sport,
+                state.config.maxSports,
+                matching,
+                o.cancelled,
+                entry.id,
+              )
+            }
+            state.counts[entry.sportId] = Math.max(0, count + (deleting ? -1 : 1))
+          }
+          return { replace: { ...entry, deleted: deleting, version: (entry.version ?? 0) + 1 } }
+        })
+        return send({})
+      }
       if (b.action === 'office') {
         const { fees, photos, logins } = await db.office()
         return send({
@@ -349,7 +418,8 @@ export function handler(db: Store, secret: string, local = false) {
       }
       if (b.action === 'teamReceipts') {
         const entry = await db.entry(String(b.id))
-        assert(entry, 'Registration unavailable.', 404)
+        assert(entry && !entry.deleted, 'Registration unavailable.', 404)
+        if (b.version !== undefined) checkVersion(entry, b.version)
         return send(teamReceipts(entry, await db.office()))
       }
       if (b.action === 'receipt') {
@@ -365,16 +435,17 @@ export function handler(db: Store, secret: string, local = false) {
         return send({})
       }
       if (b.action === 'cancelPending') {
-        const entry = await db.entry(String(b.id))
-        assert(entry, 'Registration unavailable.')
-        await db.write(async (state, _m, o) => {
+        await db.write(async (state, _m, o, _files, getEntry) => {
+          const entry = await getEntry(String(b.id))
+          assert(entry && !entry.deleted, 'Registration unavailable.')
+          checkVersion(entry, b.version ?? 0)
           assert(
             !o.cancelled.includes(entry.id) && !confirmed(view(entry, o)),
             'Only unconfirmed registrations can be cancelled.',
           )
           o.cancelled.push(entry.id)
           state.counts[entry.sportId] = Math.max(0, state.counts[entry.sportId] - 1)
-          return {}
+          return { replace: { ...entry, version: (entry.version ?? 0) + 1 } }
         })
         return send({})
       }
