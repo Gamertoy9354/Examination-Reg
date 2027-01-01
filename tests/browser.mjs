@@ -58,6 +58,11 @@ mkdirSync('output/pdf', { recursive: true })
 mkdirSync('tmp', { recursive: true })
 try {
   await page.goto(app.resolvedUrls.local[0])
+  if (Date.now() < Date.parse('2027-01-04T16:00:00+05:30')) {
+    await page.getByRole('dialog', { name: 'Registration deadline' }).waitFor()
+    await click('Got it')
+    await page.locator('.deadline-banner').getByText('04/01/2027 · 4:00 PM IST').waitFor()
+  }
   await page.locator('.sport').first().waitFor()
   await page.locator('.fee-notice').screenshot({ path: 'tmp/fee.png' })
   await page.evaluate(() => document.fonts.ready)

@@ -1,4 +1,4 @@
-import { useEffect, useState, lazy, Suspense } from 'react'
+import { useEffect, useRef, useState, lazy, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   ArrowRight,
@@ -28,6 +28,69 @@ import { defaults } from './defaults'
 import '@fontsource-variable/dm-sans'
 import '@fontsource/barlow-condensed/latin-800-italic.css'
 import './style.css'
+import './deadline.css'
+const deadline = '2027-01-04T16:00:00+05:30'
+function DeadlineNotice({ visible }: { visible: boolean }) {
+  const modal = useRef<HTMLDialogElement>(null)
+  const [dismissed, dismiss] = useState(false)
+  const [expired, expire] = useState(() => Date.now() >= Date.parse(deadline))
+  useEffect(() => {
+    if (expired) return
+    const check = () => expire(Date.now() >= Date.parse(deadline))
+    const timer = setInterval(check, 10000)
+    return () => clearInterval(timer)
+  }, [expired])
+  useEffect(() => {
+    if (visible && !dismissed && !expired) modal.current?.showModal()
+  }, [visible, dismissed, expired])
+  if (!visible || expired) return null
+  const date = <time dateTime={deadline}>04/01/2027 · 4:00 PM IST</time>
+  return (
+    <>
+      <aside className="deadline-banner" aria-label="Important registration notice">
+        <strong>
+          <Timer size={17} />
+          Important notice
+        </strong>
+        <span>
+          Last date to register <b>{date}</b>
+        </span>
+      </aside>
+      <dialog
+        ref={modal}
+        className="deadline-popup"
+        aria-labelledby="deadline-title"
+        aria-describedby="deadline-details"
+        onClose={() => dismiss(true)}
+      >
+        <form method="dialog">
+          <div className="deadline-top">
+            <strong>
+              <Timer size={18} />
+              Important notice
+            </strong>
+            <button aria-label="Close notice">
+              <X size={21} />
+            </button>
+          </div>
+          <h2 id="deadline-title">Registration deadline</h2>
+          <div id="deadline-details">
+            <p>
+              Submit your individual or team registration by <b>Monday, 4 January 2027.</b>
+            </p>
+            <div className="deadline-time">
+              <CalendarDays size={23} />
+              {date}
+            </div>
+          </div>
+          <button className="primary" autoFocus>
+            Got it <ArrowRight size={18} />
+          </button>
+        </form>
+      </dialog>
+    </>
+  )
+}
 const Admin = lazy(() => import('./Admin'))
 function current() {
   return location.hash.slice(1) || 'sports'
@@ -86,6 +149,7 @@ function App() {
           </nav>
         </div>
       </header>
+      <DeadlineNotice visible={route === 'sports' || route.startsWith('register/')} />
       <main className="wrap">
         <Alert message={error} />
         {error && (

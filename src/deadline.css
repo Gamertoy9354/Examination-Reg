@@ -1,0 +1,89 @@
+.deadline-banner,
+.deadline-banner strong,
+.deadline-top,
+.deadline-top strong,
+.deadline-time {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.deadline-banner {
+  padding: 11px 5%;
+  gap: 16px;
+  background: #ffdf78;
+  color: #342903;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 550;
+  flex-wrap: wrap;
+}
+.deadline-banner strong,
+.deadline-top strong {
+  color: #143c2d;
+  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 850;
+  letter-spacing: 1.25px;
+}
+.deadline-banner b {
+  display: inline-block;
+  margin-left: 6px;
+  font-weight: 850;
+}
+.deadline-popup {
+  color: inherit;
+  width: min(420px, 92vw);
+  padding: clamp(20px, 5vw, 30px);
+  border: none;
+  border-top: 6px solid var(--gold);
+  border-radius: 20px;
+  box-shadow: 0 25px 80px #061d1666;
+}
+.deadline-popup::backdrop {
+  background: #071b16a8;
+  backdrop-filter: blur(4px);
+}
+.deadline-top {
+  justify-content: space-between;
+  margin: -5px -6px 16px 0;
+}
+.deadline-top strong {
+  background: #fff1bf;
+  padding: 7px 12px;
+  border-radius: 20px;
+}
+.deadline-top button {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+}
+.deadline-top button:hover {
+  background: #edf3ef;
+}
+.deadline-popup h2 {
+  font-size: clamp(24px, 6vw, 30px);
+  margin-bottom: 10px;
+}
+.deadline-popup p b {
+  color: #233c32;
+}
+.deadline-time {
+  padding: 16px 6px;
+  background: #edf6ef;
+  border-radius: 12px;
+  color: var(--green);
+  margin: 20px 0;
+  font-size: clamp(16px, 4vw, 21px);
+  font-weight: 800;
+}
+.deadline-popup .primary {
+  width: 100%;
+}
+@media (max-width: 640px) {
+  .deadline-banner {
+    gap: 4px;
+    font-size: 14px;
+    flex-direction: column;
+  }
+}
