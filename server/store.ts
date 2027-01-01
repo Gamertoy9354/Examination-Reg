@@ -1,5 +1,13 @@
 import postgres from 'postgres'
-import { split, type Config, type Entry } from '../src/domain.js'
+import { randomBytes } from 'node:crypto'
+import {
+  enrollment,
+  split,
+  type Config,
+  type Entry,
+  type Payment,
+  type Photo,
+} from '../src/domain.js'
 import { academicFields, defaults, setTeamSheet } from '../src/defaults.js'
 import { poolerTls } from './supabase.js'
 
@@ -9,18 +17,43 @@ export type State = {
   counts: Record<string, number>
   formVersion?: number
 }
+export type Office = {
+  signingKey: string
+  fees: Payment[]
+  photos: Photo[]
+  logins: Record<string, string>
+  cancelled: string[]
+}
+export const emptyOffice = (): Office => ({
+  signingKey: randomBytes(32).toString('hex'),
+  fees: [],
+  photos: [],
+  logins: {},
+  cancelled: [],
+})
+export type StoredFile = { id: string; kind: 'photo' | 'stage'; mime: string; bytes: Buffer }
+export type Files = {
+  put(file: StoredFile): Promise<void>
+  claim(id: string): Promise<Buffer | undefined>
+  remove(id: string): Promise<void>
+}
 export interface Store {
+  office(): Promise<Office>
+  entry(id: string): Promise<Entry | undefined>
+  file(id: string, kind: 'photo' | 'receipt'): Promise<{ bytes: Buffer; mime: string } | undefined>
   read(): Promise<State>
   page(before: string): Promise<Entry[]>
   write(
     fn: (
       state: State,
       matching: (ids: string[]) => Promise<Entry[]>,
+      office: Office,
+      files: Files,
     ) => Promise<{ entry?: Entry; config?: Config }>,
   ): Promise<void>
 }
 export const pageSize = 100
-const formVersion = 3
+const formVersion = 4
 export const fresh = (): State => ({ config: defaults, revision: 1, counts: {}, formVersion })
 // Apply these fields once so future edits through Sports & rules remain authoritative.
 export function upgradeForms(state: State) {
@@ -28,6 +61,12 @@ export function upgradeForms(state: State) {
   if ((state.formVersion ?? 0) >= formVersion) return renamed
   state.config.committee ??= structuredClone(defaults.committee)
   for (const sport of state.config.sports) {
+    const profile = sport.fields.find((f) => f.id === 'cricheroes')
+    if (profile) {
+      profile.label = 'CricHeroes ID'
+      profile.required = false
+    }
+    if (state.formVersion === 3) continue
     if (
       (state.formVersion ?? 0) < 2 &&
       sport.fields.some((f) => f.id === 'year' && f.label === 'Year')
@@ -94,6 +133,12 @@ export function database(url: string): Store {
   async function init() {
     await sql.begin(async (sql) => {
       await sql`select pg_advisory_xact_lock(21043001)`
+      await sql`create schema if not exists sports_week`
+      await sql`create table if not exists sports_week.office(id integer primary key check(id=1),data jsonb not null)`
+      await sql`create table if not exists sports_week.files(id text primary key, kind text not null, mime text not null, bytes bytea not null, created timestamptz not null default now())`
+      await sql`alter table sports_week.office enable row level security`
+      await sql`alter table sports_week.files enable row level security`
+      await sql`insert into sports_week.office values(1,${sql.json(emptyOffice())}) on conflict do nothing`
       const [existing] = await sql`
         select count(*)::int as tables, bool_and(relrowsecurity) as secured
         from pg_catalog.pg_class
@@ -108,7 +153,6 @@ export function database(url: string): Store {
       }
       if (existing.tables !== 0) throw Error('Incomplete or unprotected sports_week schema')
       // Provision an empty Supabase project once. Never rewrite a live catalog on redeploy.
-      await sql`create schema if not exists sports_week`
       await sql`create table sports_week.settings (
         id integer primary key check (id=1), data jsonb not null
       )`
@@ -134,6 +178,22 @@ export function database(url: string): Store {
       throw e
     }))
   return {
+    async office() {
+      await setup()
+      return (await sql`select data from sports_week.office where id=1`)[0].data
+    },
+    async file(id, kind) {
+      await setup()
+      return (
+        await sql<
+          { bytes: Buffer; mime: string }[]
+        >`select mime,bytes from sports_week.files where id=${id} and kind=${kind}`
+      )[0]
+    },
+    async entry(id) {
+      await setup()
+      return (await sql`select data from sports_week.registrations where id=${id}`)[0]?.data
+    },
     async read() {
       await setup()
       return (await sql`select data from sports_week.settings where id=1`)[0].data
@@ -151,22 +211,54 @@ export function database(url: string): Store {
         const state: State = (
           await tx`select data from sports_week.settings where id=1 for update`
         )[0].data
-        const result = await fn(state, async (ids) =>
-          (
-            await tx`select data from sports_week.registrations where students && ${ids}::text[]`
-          ).map((r) => r.data),
+        const office: Office = (
+          await tx`select data from sports_week.office where id=1 for update`
+        )[0].data
+        const old = JSON.stringify(office)
+        const result = await fn(
+          state,
+          async (ids) =>
+            (
+              await tx`select data from sports_week.registrations where students && ${ids}::text[]`
+            ).map((r) => r.data),
+          office,
+          {
+            async put({ id, kind, mime, bytes }) {
+              await tx`delete from sports_week.files where kind='stage' and created < now()-interval '2 hours'`
+              const [quota] =
+                await tx`select coalesce(sum(octet_length(bytes)),0)::int as used,coalesce(sum(octet_length(bytes)) filter(where kind='stage'),0)::int as staged from sports_week.files`
+              if (
+                quota.used + bytes.length > 350000000 ||
+                (kind === 'stage' && quota.staged + bytes.length > 60000000)
+              )
+                throw new StorageFull()
+              await tx`insert into sports_week.files(id,kind,mime,bytes) values(${id},${kind},${mime},${bytes})`
+            },
+            async claim(id) {
+              return (
+                await tx`update sports_week.files set kind='receipt' where id=${id} and kind='stage' and created>now()-interval '2 hours' returning bytes`
+              )[0]?.bytes
+            },
+            async remove(id) {
+              await tx`delete from sports_week.files where id=${id}`
+            },
+          },
         )
+        if (JSON.stringify(office) !== old)
+          await tx`update sports_week.office set data=${JSON.stringify(office)}::text::jsonb where id=1`
         if (result.entry) {
           const e = result.entry
           await tx`insert into sports_week.registrations (id, students, data) values (${e.id},${students(e)}::text[],${JSON.stringify(e)}::text::jsonb)`
         }
         update(state, result)
-        await tx`update sports_week.settings set data=${JSON.stringify(state)}::text::jsonb where id=1`
+        if (result.config || result.entry || old !== JSON.stringify(office))
+          await tx`update sports_week.settings set data=${JSON.stringify(state)}::text::jsonb where id=1`
       })
     },
   }
 }
-export const students = (e: Entry) => [...e.players, ...e.reserves].map((p) => p.id)
+export class StorageFull extends Error {}
+export const students = (e: Entry) => [...e.players, ...e.reserves].map((p) => enrollment(p.id))
 export function update(s: State, { config, entry }: { entry?: Entry; config?: Config }) {
   if (config) {
     s.config = config

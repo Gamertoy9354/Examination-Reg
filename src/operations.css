@@ -1,0 +1,102 @@
+.fee-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 20px 24px;
+  border-radius: 16px;
+  background: #fff4ce;
+  color: #493512;
+  margin: 20px 0;
+  border: 1px solid #eed99d;
+}
+.fee-notice strong {
+  font-size: 18px;
+  letter-spacing: -0.4px;
+}
+.fee-notice p {
+  color: #574626;
+  line-height: 1.55;
+  margin-top: 4px;
+  font-size: 14px;
+}
+.proof-row {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  overflow-wrap: anywhere;
+}
+.proof-row .between {
+  margin-bottom: 9px;
+}
+.proof-row summary {
+  padding: 8px 0;
+  cursor: pointer;
+  font-weight: 700;
+}
+.switch-proof {
+  color: var(--green);
+  text-decoration: underline;
+}
+input[type='file'] {
+  padding: 9px;
+  background: #fafbf8;
+  max-width: 100%;
+  height: auto;
+}
+.live-photos {
+  margin: 36px 0;
+}
+.photo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  gap: 18px;
+  margin: 18px 0;
+}
+.photo-grid img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1.6;
+  object-fit: cover;
+  border-radius: 15px;
+  margin-bottom: 9px;
+}
+.photo-grid span {
+  display: block;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.photo-grid a {
+  max-width: 580px;
+}
+.proof-row code,
+.hint code {
+  user-select: all;
+  overflow-wrap: anywhere;
+}
+.status-label {
+  display: inline-block;
+  background: #fff2c2;
+  padding: 4px 10px;
+  border-radius: 16px;
+  color: #624817;
+  font-size: 13px;
+  margin: 4px 8px;
+}
+.status-label.paid {
+  background: #e0f3e8;
+  color: #0b4936;
+}
+@media (max-width: 580px) {
+  .fee-notice {
+    padding: 15px;
+    gap: 10px;
+  }
+  .fee-notice strong {
+    font-size: 16px;
+  }
+  .fee-notice svg {
+    width: 21px;
+  }
+  .proof-row input {
+    min-width: 0;
+  }
+}

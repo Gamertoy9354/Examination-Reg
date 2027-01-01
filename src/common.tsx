@@ -156,22 +156,27 @@ export function Export({
   entries,
   sportId,
   receipt = false,
+  category = '',
 }: {
   config: Config
   entries: Entry[]
   sportId?: string
   receipt?: boolean
+  category?: string
 }) {
   const [busy, set] = useState(false)
   const [error, fail] = useState('')
   const hasTeamList = config.sports.some(
     (s) => usesTeamSheet(s) && entries.some((e) => e.sportId === s.id),
   )
-  async function save(mode: 'default' | 'sheets' | 'details') {
+  async function save(mode: 'default' | 'sheets' | 'details' | 'excel') {
     set(true)
     fail('')
     try {
-      await (await import('./report')).download(config, entries, sportId, receipt, mode)
+      if (mode === 'excel')
+        await (await import('./excel')).excel(config, entries, sportId, category)
+      else
+        await (await import('./report')).download(config, entries, sportId, receipt, mode, category)
     } catch (e) {
       fail(String(e))
     } finally {
@@ -192,6 +197,11 @@ export function Export({
               ? 'Sport PDF'
               : 'All sports PDF'}
       </button>
+      {!receipt && (
+        <button className="secondary" type="button" disabled={busy} onClick={() => save('excel')}>
+          <Download size={17} /> Excel report
+        </button>
+      )}
       {hasTeamList && (
         <button
           type="button"

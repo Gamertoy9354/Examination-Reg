@@ -5,6 +5,8 @@ import { mkdtempSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
+import sharp from 'sharp'
+import ExcelJS from 'exceljs'
 process.env.SW_LOCAL_DIR = mkdtempSync(join(tmpdir(), 'sports-test-'))
 // Never inherit production Supabase credentials when running the test suite.
 process.env.SUPABASE_DB_URL = ''
@@ -15,6 +17,37 @@ const app = await createServer({ server: { host: '127.0.0.1' } })
 await app.listen()
 const browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || 'chrome' })
 const page = await browser.newPage({ viewport: { width: 1280, height: 920 } })
+const admin = await browser.newContext()
+const api = new URL('/api/sports', app.resolvedUrls.local[0]).href
+const post = async (action, body = {}) => {
+  const r = await admin.request.post(api, { data: { action, ...body } })
+  assert.equal(r.status(), 200, await r.text())
+  return r.json()
+}
+const approve = async () => {
+  const { fees } = await post('office')
+  for (const f of fees.filter((f) => f.status === 'pending'))
+    await post('reviewFee', {
+      file: f.file,
+      decision: 'approve',
+      reference: 'ERP-' + f.id,
+      checked: true,
+    })
+}
+let serial = 0
+const png = () =>
+  sharp({
+    create: { width: 80, height: 80, channels: 3, background: { r: ++serial * 4, g: 100, b: 10 } },
+  })
+    .png()
+    .toBuffer()
+const attach = async (n) => {
+  for (let i = 0; i < n; i++)
+    await page
+      .locator('input[type=file]')
+      .nth(i)
+      .setInputFiles({ name: 'sample.png', mimeType: 'image/png', buffer: await png() })
+}
 const errors = []
 page.on('pageerror', (e) => {
   errors.push(e)
@@ -33,6 +66,7 @@ mkdirSync('tmp', { recursive: true })
 try {
   await page.goto(app.resolvedUrls.local[0])
   await page.locator('.sport').first().waitFor()
+  await page.locator('.fee-notice').screenshot({ path: 'tmp/fee.png' })
   await page.evaluate(() => document.fonts.ready)
   await page.locator('.feature-image img').evaluate((img) => img.decode())
   assert.match(await page.title(), /RNGPIT Sports Carnival 2k27/)
@@ -75,7 +109,7 @@ try {
   await label('Category').selectOption('Boys')
   await label('Team name').fill('Bardoli XI (sample)')
   await label('Mobile number').fill('0000000000')
-  await label('CricHeroes Name').fill('Dev_Test')
+  assert.equal(await label('CricHeroes ID').getAttribute('required'), null)
   await label('Captain email').fill('captain@example.org')
   await label('Full name').fill('Dev Patel')
   await label('Enrollment number').fill('TEST001')
@@ -89,7 +123,7 @@ try {
   await page.screenshot({ path: 'tmp/captain.png', fullPage: true })
   await click('Continue to roster')
   assert.equal(await label('Year').count(), 0)
-  for (const name of ['Department', 'Class', 'Division', 'Mobile number', 'CricHeroes Name'])
+  for (const name of ['Department', 'Class', 'Division', 'Mobile number', 'CricHeroes ID'])
     assert.equal(await label(name).count(), 14)
   await page.locator('summary').click()
   const names = [
@@ -124,7 +158,7 @@ try {
           '24',
           ['A', 'B', 'C', 'na'][i % 4],
           '00000000' + String(i + 2).padStart(2, '0'),
-          i === 2 ? 'Kunal Test With A Long Profile Name' : 'test_cricket_' + (i + 2),
+          i === 2 ? '6700090901' : 'test_cricket_' + (i + 2),
         ].join('\t'),
       )
       .join('\n'),
@@ -133,15 +167,21 @@ try {
   await click('Review entry')
   await page.getByText('Division · NA').first().waitFor()
   await page.getByText('Class · 25').first().waitFor()
+  await attach(15)
   await page.getByRole('checkbox').check()
   await click('Submit registration')
+  await page.getByText('Pending verification', { exact: true }).waitFor({ timeout: 30000 })
+  assert.equal(await page.getByText('Download team PDF').count(), 0)
+  await post('login', { password: process.env.ADMIN_PASSWORD })
+  await approve()
+  await click('Refresh status')
   await page.getByText('Registration confirmed').waitFor()
   await download('Download team PDF', 'sample-cricket-team')
   await download('Detailed receipt PDF', 'sample-cricket-receipt')
   await page.getByText('All sports', { exact: true }).click()
   await page.setViewportSize({ width: 390, height: 844 })
   await page.locator('.sport').filter({ hasText: 'Chess' }).click()
-  assert.equal(await label('CricHeroes Name').count(), 0)
+  assert.equal(await label('CricHeroes ID').count(), 0)
   await label('Category').selectOption('Girls')
   await label('Phone number').fill('0000000000')
   await label('Email address').fill('student@example.org')
@@ -153,11 +193,11 @@ try {
   await label('Division').selectOption('NA')
   await page.screenshot({ path: 'tmp/form.png', fullPage: true })
   await click('Review entry')
+  await attach(1)
   await page.getByRole('checkbox').check()
   await click('Submit registration')
-  await page.getByText('Registration confirmed').waitFor()
+  await page.getByText('Pending verification', { exact: true }).waitFor()
   // Fill the other four outdoor lists in the isolated test database.
-  const api = new URL('/api/sports', app.resolvedUrls.local[0]).href
   const { config, revision } = await (
     await page.request.post(api, { data: { action: 'catalog' } })
   ).json()
@@ -182,7 +222,12 @@ try {
       players: Array.from({ length: s.min }, (_, i) => person(i)),
       reserves: Array.from({ length: s.rmin }, (_, i) => person(i + s.min)),
     }
-    const res = await page.request.post(api, { data: { action: 'register', draft, revision } })
+    const proofs = []
+    for (const p of [...draft.players, ...draft.reserves])
+      proofs.push(await post('stage', { data: (await png()).toString('base64') }))
+    const res = await page.request.post(api, {
+      data: { action: 'register', draft, revision, proofs },
+    })
     assert.equal(res.status(), 200, await res.text())
   }
   await page.getByRole('link', { name: 'Admin' }).click()
@@ -190,8 +235,40 @@ try {
   await click('Sign in')
   await page.getByText(/6 entries/).waitFor()
   await page.setViewportSize({ width: 1280, height: 900 })
+  await click('Payments')
+  await page.locator('.proof-row summary').first().click()
+  const receipt = page.waitForEvent('download')
+  await click('Download receipt')
+  assert.match((await receipt).suggestedFilename(), /ERP-TEST020/)
+  await page.getByRole('textbox', { name: 'ERP transaction number' }).fill('ERP-TEST020')
+  await page.getByRole('checkbox').check()
+  await click('Approve payment')
+  await page.getByText('pending · 46').waitFor()
+  await approve()
+  await click('Registrations')
+  await click('Refresh')
+  await page.getByText(/Reports include 6 confirmed/).waitFor()
+  await page.screenshot({ path: 'tmp/reports.png' })
   await download('All sports PDF', 'sample-all-sports')
   await download('Team sheets PDF', 'sample-outdoor-teams')
+  for (const group of ['', 'Girls', 'Boys']) {
+    await label('Report category').selectOption(group)
+    const dl = page.waitForEvent('download')
+    await click('Excel report')
+    const path = 'output/pdf/sample-' + (group || 'combined') + '.xlsx'
+    await (await dl).saveAs(path)
+    const book = new ExcelJS.Workbook()
+    await book.xlsx.readFile(path)
+    assert.deepEqual(
+      book.worksheets.map((w) => w.name),
+      ['Overview', ...(group ? [group] : ['Boys', 'Girls'])],
+    )
+    if (group) {
+      assert.equal(book.getWorksheet(group).rowCount - 3, group === 'Boys' ? 15 : 47)
+      await download('All sports PDF', 'sample-' + group)
+    }
+  }
+  await label('Report category').selectOption('')
   await label('Sport for list').selectOption({ label: 'Cricket' })
   await download('Sport PDF', 'sample-cricket')
   await click('Event settings')
@@ -210,6 +287,10 @@ try {
   await label('Member field').selectOption({ label: 'Department' })
   await click('Save changes')
   await page.getByText(/Changes saved/).waitFor()
+  await click('Photos')
+  await click('Create photo login')
+  await page.locator('.hint code').waitFor()
+  const pw = await page.locator('.hint code').innerText()
   await click('Sign out')
   await page.getByText('All sports', { exact: true }).click()
   await page.getByText('Sample Officer').waitFor()
@@ -220,9 +301,29 @@ try {
   await label('Class').waitFor()
   assert.equal(await label('Year').count(), 0)
   await page.getByText(/All the same/).waitFor()
+  await page.getByRole('link', { name: 'Photo contributor sign in' }).click()
+  await label('Assigned sport').selectOption({ label: 'Cricket' })
+  await label('Photo password').fill(pw)
+  await click('Sign in to upload')
+  await label('Choose photos').setInputFiles({
+    name: 'photo.jpg',
+    mimeType: 'image/jpeg',
+    buffer: await sharp('public/highlights/2026/0087.webp').jpeg().toBuffer(),
+  })
+  await label('Caption').fill('Opening day')
+  await click('Publish photos')
+  await page.getByText(/Published to the Cricket/).waitFor()
+  await click('Sign out')
+  await page.getByText('All sports', { exact: true }).click()
+  await page.getByText('Opening day').waitFor()
+  await page
+    .locator('.photo-grid img')
+    .first()
+    .evaluate((img) => img.decode())
+  await page.locator('.live-photos').screenshot({ path: 'tmp/live-photos.png' })
   assert.equal(errors.length, 0)
   console.log(
-    'PASS: five outdoor rosters, paste, individual, admin, new sport, rule, five PDF downloads.',
+    'PASS: five outdoor rosters, payments, private receipts, category Excel and PDF exports, photo publishing and rules.',
   )
 } catch (e) {
   console.error(e, (await page.locator('body').innerText()).slice(-650))

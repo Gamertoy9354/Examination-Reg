@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
-import { ArrowRight, CheckCircle2, Plus, Trash2 } from 'lucide-react'
-import { Alert, Art, Back, Export, Input, Select, request } from './common'
+import { ArrowRight, Plus, Trash2 } from 'lucide-react'
+import { Alert, Art, Back, Input, Select, request } from './common'
+import { FeeNotice, Proofs, proofsFor, type Evidence } from './Payments'
 import {
   closed,
   describe,
@@ -109,7 +110,8 @@ export function Registration({ data, s }: { data: Catalog; s: Sport }) {
   const [step, move] = useState(0),
     [busy, work] = useState(false),
     [error, fail] = useState(''),
-    [entry, done] = useState<Entry>(),
+    [evidence, attach] = useState<Evidence>({}),
+    [progress, report] = useState(''),
     [paste, type] = useState('')
   const steps = solo ? ['Details', 'Review'] : ['Captain', 'Roster', 'Review']
   const review = step === steps.length - 1
@@ -145,7 +147,10 @@ export function Registration({ data, s }: { data: Catalog; s: Sport }) {
     }
     work(true)
     try {
-      done(await request<Entry>('register', { draft: d, revision: data.revision }))
+      const proofs = await proofsFor(d, evidence, report)
+      report('Submitting…')
+      const result = await request<Entry>('register', { draft: d, revision: data.revision, proofs })
+      location.hash = 'status/' + result.id + '/' + result.access
       window.scrollTo(0, 0)
     } catch (e) {
       fail((e as Error).message)
@@ -256,25 +261,6 @@ export function Registration({ data, s }: { data: Catalog; s: Sport }) {
     type('')
     fail('')
   }
-  if (entry)
-    return (
-      <div className="narrow">
-        <Back />
-        <div className="panel stack success">
-          <CheckCircle2 size={42} />
-          <h2>Registration confirmed</h2>
-          <b>Reference · {entry.id}</b>
-          <p>
-            {teamList
-              ? 'Print the team PDF for signatures and save your detailed receipt.'
-              : 'Save your receipt before leaving this page.'}
-          </p>
-          {entry.notes && <p className="notes">{entry.notes}</p>}
-          <Export config={c} entries={[entry]} receipt />
-        </div>
-        <Summary e={entry} teamList={teamList} />
-      </div>
-    )
   return (
     <div className="narrow">
       <Back />
@@ -311,6 +297,7 @@ export function Registration({ data, s }: { data: Catalog; s: Sport }) {
         ))}
         {c.deadline && <b>Register by {when(c.deadline + '+05:30')} IST</b>}
       </div>
+      <FeeNotice />
       {reason ? (
         <Alert message={reason} />
       ) : (
@@ -377,6 +364,7 @@ export function Registration({ data, s }: { data: Catalog; s: Sport }) {
                   labels: Object.fromEntries(s.fields.map((f) => [f.id, f.label])),
                 }}
               />
+              <Proofs draft={d} values={evidence} set={attach} />
               <p className="notes">{c.instructions}</p>
               <label className="check">
                 <input type="checkbox" required />I confirm the details are accurate and I have
@@ -423,7 +411,7 @@ export function Registration({ data, s }: { data: Catalog; s: Sport }) {
             )}
             <button className="primary" disabled={busy}>
               {busy
-                ? 'Submitting…'
+                ? progress || 'Submitting…'
                 : review
                   ? 'Submit registration'
                   : step === 0 && !solo

@@ -71,7 +71,8 @@ function sheet(e: Entry, receipt: boolean, teamList: boolean): Content[] {
   const standard =
     columns.length > 0 &&
     people.every((p) => Object.keys(p.extra).every((k) => columns.some((col) => col.id === k)))
-  const profiles = e.labels.cricheroes === 'CricHeroes Name'
+  const profiles =
+    e.labels.cricheroes === 'CricHeroes ID' || e.labels.cricheroes === 'CricHeroes Name'
   const outdoor =
     teamList &&
     e.labels.phone === 'Mobile number' &&
@@ -161,7 +162,7 @@ function sheet(e: Entry, receipt: boolean, teamList: boolean): Content[] {
             'Student / PEN',
             'Department / Class / Division',
             'Mobile',
-            ...(profiles ? ['CricHeroes Name'] : []),
+            ...(profiles ? [e.labels.cricheroes] : []),
           ],
           [53, 108, '*', 68, ...(profiles ? [88] : [])],
           rows,
@@ -220,6 +221,7 @@ export function documentFor(
   entries: Entry[],
   sportId?: string,
   receipt = false,
+  category = '',
 ): TDocumentDefinitions {
   const sports = c.sports.filter((s) => !sportId || s.id === sportId)
   const ordered = sports.flatMap((s) =>
@@ -246,7 +248,11 @@ export function documentFor(
       )
     : [
         {
-          text: 'REGISTRATION REPORT     /     ' + (sportId ? 'SINGLE SPORT' : 'ALL SPORTS'),
+          text:
+            'CONFIRMED     /     ' +
+            (sportId ? 'SINGLE SPORT' : 'ALL SPORTS') +
+            '     /     ' +
+            (category || 'All categories').toUpperCase(),
           style: 'eyebrow',
         },
         { text: sportId ? short(sports[0].name) : short(c.title), style: 'title' },
@@ -333,13 +339,16 @@ export async function download(
   sportId?: string,
   receipt = false,
   mode: 'default' | 'sheets' | 'details' = 'default',
+  category = '',
 ) {
-  const file = receipt
-    ? 'receipt-' + entries[0].id
-    : sportId
-      ? (c.sports.find((s) => s.id === sportId)?.name || 'sport').replace(/[^a-z0-9]+/gi, '-') +
-        '-registrations'
-      : 'all-sports-registrations'
+  const file =
+    (category ? category.replace(/[^a-z0-9]+/gi, '-') + '-' : '') +
+    (receipt
+      ? 'receipt-' + entries[0].id
+      : sportId
+        ? (c.sports.find((s) => s.id === sportId)?.name || 'sport').replace(/[^a-z0-9]+/gi, '-') +
+          '-registrations'
+        : 'all-sports-registrations')
   const teams = c.sports
     .filter((s) => usesTeamSheet(s) && (!sportId || s.id === sportId))
     .flatMap((s) =>
@@ -348,7 +357,7 @@ export async function download(
         .sort((a, b) => a.division.localeCompare(b.division) || a.created.localeCompare(b.created)),
     )
   if (!teams.length || mode === 'details') {
-    await pdf.createPdf(documentFor(c, entries, sportId, receipt)).download(file + '.pdf')
+    await pdf.createPdf(documentFor(c, entries, sportId, receipt, category)).download(file + '.pdf')
     return
   }
   const [{ teamSheets }, response] = await Promise.all([
@@ -359,7 +368,7 @@ export async function download(
   const report =
     receipt || mode === 'sheets'
       ? undefined
-      : await pdf.createPdf(documentFor(c, entries, sportId)).getBuffer()
+      : await pdf.createPdf(documentFor(c, entries, sportId, false, category)).getBuffer()
   const bytes = await teamSheets(c, teams, new Uint8Array(await response.arrayBuffer()), report)
   const link = document.createElement('a')
   link.href = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: 'application/pdf' }))

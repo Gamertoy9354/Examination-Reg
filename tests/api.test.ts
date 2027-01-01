@@ -10,6 +10,7 @@ import { handler, validAdminPassword } from '../server/handler.js'
 import { database } from '../server/store.js'
 import { defaults } from '../src/defaults.js'
 import postgres from 'postgres'
+import sharp from 'sharp'
 test('admin password requires at least four characters', () => {
   assert.equal(validAdminPassword(undefined), false)
   assert.equal(validAdminPassword(''), false)
@@ -53,7 +54,14 @@ test('private data, competing submissions, normalized enrollment, stale forms an
     answers: { email: 'test@example.org', phone: '0000000000' },
     division: 'Girls',
   }
-  const send = (d: object, revision = 1) => call('register', { draft: d, revision })
+  const data = (
+    await sharp({ create: { width: 70, height: 60, channels: 3, background: 'red' } })
+      .png()
+      .toBuffer()
+  ).toString('base64')
+  const proof = await (await call('stage', { data })).json()
+  const send = (d: object, revision = 1) =>
+    call('register', { draft: d, revision, proofs: [proof] })
   assert.equal((await send({ ...draft, division: 'Other' })).status, 400)
   assert.equal((await send({ ...draft, answers: {} })).status, 400)
   for (const invalid of [{ branch: 'IT' }, { class: '27' }, { section: 'D' }, { section: '' }]) {
@@ -92,7 +100,7 @@ test('private data, competing submissions, normalized enrollment, stale forms an
       const [flags] = await sql`
         select count(*)::int as protected from pg_class
         where relnamespace=to_regnamespace('sports_week') and relkind='r' and relrowsecurity`
-      assert.equal(flags.protected, 2)
+      assert.equal(flags.protected, 4)
       const [row] = await sql`select sport, division, captain from sports_week.registrations`
       assert.deepEqual([row.sport, row.division, row.captain], ['Chess', 'Girls', 'Test'])
     } finally {

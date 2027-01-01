@@ -21,6 +21,9 @@ import { closed, individual, size, split, when, type Catalog, type Config } from
 import { Alert, Art, Back, request } from './common'
 import { Registration } from './Registration'
 import { Highlights } from './Highlights'
+import { FeeNotice, Status } from './Payments'
+import { Gallery, PhotoLogin } from './Photos'
+import './operations.css'
 import { defaults } from './defaults'
 import '@fontsource-variable/dm-sans'
 import '@fontsource/barlow-condensed/latin-800-italic.css'
@@ -96,6 +99,10 @@ function App() {
           <Suspense fallback={<p>Loading…</p>}>
             <Admin />
           </Suspense>
+        ) : route === 'upload' ? (
+          <PhotoLogin sports={c.sports} />
+        ) : route.startsWith('status/') ? (
+          <Status key={route} config={c} route={route} />
         ) : guide ? (
           <Guide c={c} />
         ) : sport ? (
@@ -138,6 +145,7 @@ function App() {
                 </div>
               </div>
             </Highlights>
+            <FeeNotice />
             <div className="catalog-heading">
               <h2>Choose a sport</h2>
               <div className="search">
@@ -228,6 +236,7 @@ function App() {
                 </button>
               </div>
             )}
+            <Gallery sports={c.sports} />
             <Committee members={c.committee} />
           </>
         )}
@@ -236,6 +245,7 @@ function App() {
         <span>
           {c?.college} · {c?.event}
         </span>
+        <a href="#upload">Photo contributor sign in</a>
         <a href="#guide">
           <BookOpen size={16} /> Registration guidelines
         </a>
@@ -266,6 +276,7 @@ function Guide({ c }: { c: Config }) {
     <div className="narrow">
       <Back />
       <h2>Registration guidelines</h2>
+      <FeeNotice />
       <section className="panel stack">
         <h3>
           {c.title} · {c.college}
@@ -277,7 +288,7 @@ function Guide({ c }: { c: Config }) {
         {[
           'Choose a sport and category. Check the roster size and any special rules.',
           'Enter your details and the enrollment number of every player and reserve. Teammates do not need accounts.',
-          'Review your entry, submit it once and save the PDF receipt.',
+          'Save your private status link after submitting. Download the confirmed PDF once all payments have been verified.',
         ].map((t) => (
           <div className="row" key={t}>
             <CheckCircle2 size={20} />

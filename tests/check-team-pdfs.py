@@ -21,7 +21,7 @@ def check(page, index):
     assert abs(page.rect.width - 595.32) < .1 and abs(page.rect.height - 841.92) < .1
     assert 'RNGPIT Sports Carnival 2027' in text and '06/01/2026' not in text
     assert sport + ' Tournament' in text and 'L-ODSC-001,R0' in text
-    assert ('Cricheroes Name' in text) == (index == 0)
+    assert ('CricHeroes ID' in text) == (index == 0)
     assert all(x in text for x in ['Signature of Captain', 'Signature of C.R.', 'Head of the Department'])
     if index:
         assert ('Industrial Chemistry' if index % 2 else 'Wealth Management') in text
@@ -41,7 +41,7 @@ def check(page, index):
             role = 'Captain' if i == 0 else 'Vice-Captain' if i == 1 else 'Reserve' if i >= starters else ''
             expected = [pen, player.upper(), phone, role]
             if index == 0:
-                profile = {0: 'Dev_Test', 3: 'Kunal Test With A Long Profile Name'}.get(i, f'test_cricket_{i+1}')
+                profile = {0: '', 3: '6700090901'}.get(i, f'test_cricket_{i+1}')
                 expected.insert(2, profile)
         assert actual == expected, (sport, i + 1, actual, expected)
 

@@ -131,7 +131,7 @@ test('version 2 migration enables the correct team forms and preserves departmen
   assert.equal(state.revision, 2)
   assert.equal(configProblem(configSchema.parse(state.config)), undefined)
 })
-test('outdoor players and reserves need mobile numbers, and cricket requires CricHeroes names', () => {
+test('outdoor players need mobile numbers and the CricHeroes ID is optional', () => {
   for (const s of defaults.sports.slice(0, 5)) {
     const d = demo(s)
     const last = d.reserves.at(-1) ?? d.players.at(-1)!
@@ -139,8 +139,7 @@ test('outdoor players and reserves need mobile numbers, and cricket requires Cri
     assert.match(problem(s, d)!, /Mobile number/)
     last.extra.phone = '0000000000'
     delete last.extra.cricheroes
-    if (s.teamSheet === 'cricket') assert.match(problem(s, d)!, /CricHeroes/)
-    else assert.equal(problem(s, d), undefined)
+    assert.equal(problem(s, d), undefined)
   }
 })
 test('old registrations omit Year from views and exports without changing the saved entry', () => {

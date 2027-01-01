@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
+import { createHmac, randomBytes } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import {
   closed,
@@ -7,9 +7,24 @@ import {
   draftSchema,
   problem,
   roster,
+  enrollment,
+  participants,
+  confirmed,
   type Entry,
 } from '../src/domain.js'
-import { students, type Store, pageSize } from './store.js'
+import { students, type Store, pageSize, StorageFull } from './store.js'
+import {
+  assert,
+  attach,
+  equal,
+  hash,
+  random,
+  registerFees,
+  Rejection,
+  review,
+  upload,
+  view,
+} from './office.js'
 
 export const minAdminPasswordLength = 4
 // Keep the original submission intact while omitting the retired field from admin views and exports.
@@ -26,22 +41,6 @@ export function validAdminPassword(value: string | undefined): value is string {
   return value !== undefined && Array.from(value).length >= minAdminPasswordLength
 }
 
-class Rejection extends Error {
-  constructor(
-    message: string,
-    public status = 400,
-  ) {
-    super(message)
-  }
-}
-function assert(ok: unknown, message: string, status?: number): asserts ok {
-  if (!ok) throw new Rejection(message, status)
-}
-function equal(a: string, b: string) {
-  const x = Buffer.from(a),
-    y = Buffer.from(b)
-  return x.length === y.length && timingSafeEqual(x, y)
-}
 async function body(req: IncomingMessage & { body?: unknown }) {
   assert(req.headers['content-type']?.split(';')[0] === 'application/json', 'JSON required.', 415)
   assert(
@@ -56,7 +55,7 @@ async function body(req: IncomingMessage & { body?: unknown }) {
     let size = 0
     for await (const chunk of req) {
       size += chunk.length
-      assert(size <= 1000000, 'Request too large.', 413)
+      assert(size <= 4100000, 'Request too large.', 413)
       chunks.push(chunk)
     }
     value = Buffer.concat(chunks).toString()
@@ -80,18 +79,141 @@ export function handler(db: Store, secret: string, local = false) {
     res.setHeader('Content-Type', 'application/json')
     res.setHeader('Cache-Control', 'private, no-store')
     const send = (v: unknown) => res.end(JSON.stringify(v))
-    const cookie = (token = '') =>
+    const cookie = (token = '', name = 'sw_admin') =>
       res.setHeader(
         'Set-Cookie',
-        'sw_admin=' +
+        name +
+          '=' +
           token +
           '; Path=/api; HttpOnly; SameSite=Strict; Max-Age=' +
           (token ? 28800 : 0) +
           (local ? '' : '; Secure'),
       )
     try {
+      const ip = String(req.headers['x-vercel-forwarded-for'] || req.socket.remoteAddress)
+      function limit(kind: string, max: number) {
+        if (Date.now() > nextReset) {
+          failed.clear()
+          nextReset = Date.now() + 60000
+        }
+        const k = kind + ip
+        const n = failed.get(k) || 0
+        assert(n < max, 'Too many attempts. Try again in a minute.', 429)
+        failed.set(k, n + 1)
+      }
+      function binary(f: { bytes: Buffer; mime: string }, photo = false) {
+        res.setHeader('X-Content-Type-Options', 'nosniff')
+        res.setHeader('Content-Type', f.mime)
+        res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox")
+        if (photo) res.setHeader('Cache-Control', 'public,max-age=120')
+        else
+          res.setHeader(
+            'Content-Disposition',
+            'attachment; filename="erp-receipt.' +
+              (f.mime === 'application/pdf' ? 'pdf' : 'jpg') +
+              '"',
+          )
+        res.end(f.bytes)
+      }
+      if (req.method === 'GET') {
+        const id = new URL(req.url || '/', 'http://localhost').searchParams.get('photo') || ''
+        assert(/^[\w-]{32}$/.test(id), 'Photo unavailable.', 404)
+        const f = await db.file(id, 'photo')
+        assert(f, 'Photo unavailable.', 404)
+        return binary(f, true)
+      }
       assert(req.method === 'POST', 'POST required.', 405)
       const b = await body(req)
+      if (b.action === 'photos') {
+        const visible = new Set(
+          (await db.read()).config.sports.filter((s) => !s.hidden).map((s) => s.id),
+        )
+        return send((await db.office()).photos.filter((p) => visible.has(p.sportId)))
+      }
+      if (b.action === 'photoLogin') {
+        limit('photos', 10)
+        const sport = String(b.sportId)
+        const pass = (await db.office()).logins[sport]
+        assert(
+          typeof pass === 'string' &&
+            typeof b.password === 'string' &&
+            equal(hash(b.password), pass),
+          'Invalid sport or password.',
+          401,
+        )
+        failed.delete('photos' + ip)
+        const token = sport + '.' + (Date.now() + 28800000)
+        cookie(token + '.' + mac('photo:' + pass + token), 'sw_photo')
+        return send({ sport })
+      }
+      if (b.action === 'photoLogout') {
+        cookie('', 'sw_photo')
+        return send({})
+      }
+      if (b.action === 'uploadPhoto') {
+        const [sport, time, sig] = (
+          /(?:^|;\s*)sw_photo=([^;]+)/.exec(req.headers.cookie || '')?.[1] || ''
+        ).split('.')
+        const authorized = (pass: string) =>
+          typeof pass === 'string' &&
+          sport === b.sportId &&
+          Number(time) > Date.now() &&
+          !!sig &&
+          equal(sig, mac('photo:' + pass + sport + '.' + time))
+        assert(authorized((await db.office()).logins[sport]), 'Sign in for this sport.', 403)
+        const f = await upload(b.data, true)
+        await db.write(async (state, _, o, files) => {
+          assert(
+            authorized(o.logins[sport]) &&
+              state.config.sports.some((s) => s.id === sport && !s.hidden),
+            'Sign in for this sport.',
+            403,
+          )
+          assert(
+            o.photos.filter((p) => p.sportId === sport).length < 60,
+            'This album is full. Ask the admin to remove older photos.',
+          )
+          await files.put(f)
+          o.photos.unshift({
+            id: f.id,
+            sportId: sport,
+            caption: String(b.caption || '')
+              .trim()
+              .slice(0, 100),
+            size: f.bytes.length,
+          })
+          return {}
+        })
+        return send({ id: f.id })
+      }
+      if (b.action === 'stage') {
+        limit('uploads', 100)
+        const f = await upload(b.data)
+        await db.write(async (_s, _m, _o, files) => {
+          await files.put(f)
+          return {}
+        })
+        return send({ upload: f.id })
+      }
+      if (b.action === 'status' || b.action === 'replace') {
+        limit('status', 90)
+        const entry = await db.entry(String(b.id))
+        assert(
+          entry?.access && typeof b.access === 'string' && equal(entry.access, b.access),
+          'Check your private registration link.',
+          404,
+        )
+        if (b.action === 'replace') {
+          await db.write(async (_s, _m, o, files) => {
+            const i = Number(b.index)
+            const fee = o.fees.find((f) => f.code === entry.feeKeys?.[i])
+            assert(fee && !o.cancelled.includes(entry.id), 'Registration unavailable.')
+            await attach(participants(entry)[i], b.proof, o, files, fee)
+            return {}
+          })
+        }
+        return send(view(entry, await db.office(), true))
+      }
       if (b.action === 'catalog') {
         const s = await db.read()
         const sports = s.config.sports.filter((x) => !x.hidden)
@@ -109,7 +231,8 @@ export function handler(db: Store, secret: string, local = false) {
         )
         const d = data.data
         let result: Entry | undefined
-        await db.write(async ({ config, revision, counts }, matching) => {
+        limit('registrations', 40)
+        await db.write(async ({ config, revision, counts }, matching, o, files) => {
           assert(
             b.revision === revision,
             'Rules have changed. Reload and check the new rules.',
@@ -119,8 +242,11 @@ export function handler(db: Store, secret: string, local = false) {
           assert(sport, 'Sport unavailable.')
           const error = closed(config, sport, counts[sport.id]) || problem(sport, d)
           assert(!error, error || 'Invalid entry.')
-          const ids = roster(d).map((p) => p.id)
-          const previous = sport.unique || config.maxSports ? await matching(ids) : []
+          const ids = roster(d).map((p) => enrollment(p.id))
+          const previous =
+            sport.unique || config.maxSports
+              ? (await matching(ids)).filter((e) => !o.cancelled.includes(e.id))
+              : []
           if (sport.unique)
             assert(
               !previous.some((e) => e.sportId === sport.id),
@@ -141,6 +267,7 @@ export function handler(db: Store, secret: string, local = false) {
             }
           result = {
             ...d,
+            access: random(),
             id: Date.now() + '-' + randomBytes(6).toString('hex').toUpperCase(),
             created: new Date().toISOString(),
             sport: sport.name,
@@ -148,7 +275,10 @@ export function handler(db: Store, secret: string, local = false) {
             notes: sport.notes,
             labels: Object.fromEntries(sport.fields.map((f) => [f.id, f.label])),
           }
-          return { entry: result }
+          await registerFees(result, b.proofs, o, files)
+          const entry = result
+          result = view(entry, o, true)
+          return { entry }
         })
         return send(result)
       }
@@ -157,14 +287,7 @@ export function handler(db: Store, secret: string, local = false) {
         return send({})
       }
       if (b.action === 'login') {
-        const ip = String(req.headers['x-vercel-forwarded-for'] || req.socket.remoteAddress)
-        if (Date.now() > nextReset) {
-          failed.clear()
-          nextReset = Date.now() + 60000
-        }
-        const attempts = failed.get(ip) || 0
-        assert(attempts < 8, 'Too many attempts. Try again in a minute.', 429)
-        failed.set(ip, attempts + 1)
+        limit('admin', 8)
         assert(
           secret &&
             typeof b.password === 'string' &&
@@ -172,24 +295,82 @@ export function handler(db: Store, secret: string, local = false) {
           'Incorrect admin password.',
           401,
         )
-        failed.delete(ip)
+        failed.delete('admin' + ip)
         const until = String(Date.now() + 28800000)
-        cookie(until + '.' + mac(until))
+        cookie(until + '.' + mac('admin:' + (await db.office()).signingKey + until))
         return send({})
       }
       const [time, sig] = (
         /(?:^|;\s*)sw_admin=([^;]+)/.exec(req.headers.cookie || '')?.[1] || ''
       ).split('.')
       assert(
-        secret && Number(time) > Date.now() && sig && equal(sig, mac(time)),
+        secret &&
+          Number(time) > Date.now() &&
+          sig &&
+          equal(sig, mac('admin:' + (await db.office()).signingKey + time)),
         'Please sign in to the admin area.',
         401,
       )
       if (b.action === 'admin') return send(await db.read())
+      if (b.action === 'office') {
+        const { fees, photos, logins } = await db.office()
+        return send({
+          fees: fees.map(({ code, hash, ...f }) => f),
+          photos,
+          accounts: Object.keys(logins),
+        })
+      }
+      if (b.action === 'rotate') {
+        const password = random()
+        await db.write(async (s, _m, o) => {
+          const sport = s.config.sports.find((x) => x.id === b.sportId)
+          assert(sport, 'Unknown sport.')
+          o.logins[sport.id] = hash(password)
+          return {}
+        })
+        return send({ password })
+      }
+      if (b.action === 'removePhoto') {
+        await db.write(async (_s, _m, o, files) => {
+          const photo = o.photos.find((p) => p.id === b.id)
+          assert(photo, 'Photo unavailable.')
+          o.photos = o.photos.filter((p) => p.id !== photo.id)
+          await files.remove(photo.id)
+          return {}
+        })
+        return send({})
+      }
+      if (b.action === 'receipt') {
+        const file = await db.file(String(b.file), 'receipt')
+        assert(file, 'Receipt not found.', 404)
+        return binary(file)
+      }
+      if (b.action === 'reviewFee') {
+        await db.write(async (_s, _m, o) => {
+          review(o, b)
+          return {}
+        })
+        return send({})
+      }
+      if (b.action === 'cancelPending') {
+        const entry = await db.entry(String(b.id))
+        assert(entry, 'Registration unavailable.')
+        await db.write(async (state, _m, o) => {
+          assert(
+            !o.cancelled.includes(entry.id) && !confirmed(view(entry, o)),
+            'Only unconfirmed registrations can be cancelled.',
+          )
+          o.cancelled.push(entry.id)
+          state.counts[entry.sportId] = Math.max(0, state.counts[entry.sportId] - 1)
+          return {}
+        })
+        return send({})
+      }
       if (b.action === 'page') {
         const entries = await db.page(typeof b.before === 'string' ? b.before : '')
+        const office = await db.office()
         return send({
-          entries: entries.map(displayedEntry),
+          entries: entries.map((e) => view(displayedEntry(e), office)),
           next: entries.length === pageSize ? entries.at(-1)?.id : '',
         })
       }
@@ -217,6 +398,10 @@ export function handler(db: Store, secret: string, local = false) {
       }
       throw new Rejection('Unknown request.', 404)
     } catch (e) {
+      if (e instanceof StorageFull) {
+        res.statusCode = 507
+        return send({ error: 'File storage is full. Try again later or contact the organizers.' })
+      }
       res.statusCode = e instanceof Rejection ? e.status : 500
       if (!(e instanceof Rejection)) console.error('Storage error', (e as { code?: string }).code)
       send({

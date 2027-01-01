@@ -41,10 +41,10 @@ export function setTeamSheet(s: Sport, teamSheet: Sport['teamSheet']): Sport {
   if (teamSheet === 'cricket' && !sport.fields.some((f) => f.id === 'cricheroes')) {
     sport.fields.push({
       id: 'cricheroes',
-      label: 'CricHeroes Name',
+      label: 'CricHeroes ID',
       kind: 'text',
       scope: 'member',
-      required: true,
+      required: false,
       options: '',
     })
   }

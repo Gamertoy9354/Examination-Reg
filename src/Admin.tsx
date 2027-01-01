@@ -14,7 +14,16 @@ import {
 import { makeSport } from './defaults'
 import { Summary } from './Registration'
 import { Editor } from './Editor'
+import { FeeQueue } from './Payments'
+import { ManagePhotos } from './Photos'
+import { confirmed, registrationStatus, split, type Payment, type Photo } from './domain'
 export default function Admin() {
+  const [office, setOffice] = useState<{ fees: Payment[]; photos: Photo[]; accounts: string[] }>({
+    fees: [],
+    photos: [],
+    accounts: [],
+  })
+  const [category, pick] = useState('')
   const [state, update] = useState<Catalog>()
   const [pw, password] = useState(''),
     [error, fail] = useState(''),
@@ -34,6 +43,7 @@ export default function Admin() {
       if (login) await request('login', { password: pw })
       password('')
       const data = await request<Catalog>('admin')
+      setOffice(await request('office'))
       const all: Entry[] = []
       let before = ''
       do {
@@ -64,6 +74,9 @@ export default function Admin() {
         <ShieldCheck size={36} />
         <h2>Admin sign in</h2>
         <p>Manage sports, rules and registration reports.</p>
+        <a className="secondary" href="#upload">
+          Photo contributor sign in
+        </a>
         <Input label="Admin password" required type="password" value={pw} set={password} />
         <Alert message={error} />
         <button className="primary" disabled={busy}>
@@ -86,7 +99,10 @@ export default function Admin() {
         }}
       />
     )
-  const filtered = entries.filter((e) => !filter || filter === e.sportId)
+  const filtered = entries.filter(
+    (e) => (!filter || filter === e.sportId) && (!category || category === e.division),
+  )
+  const ready = filtered.filter(confirmed)
   const visible = filtered.filter((e) =>
     [e.id, e.team, e.sport, leader(e).name, ...roster(e).flatMap((p) => [p.name, p.id])]
       .join(' ')
@@ -104,6 +120,7 @@ export default function Admin() {
               await request('logout')
               update(undefined)
               set([])
+              setOffice({ fees: [], photos: [], accounts: [] })
               query('')
               note('')
             } catch (e) {
@@ -116,7 +133,7 @@ export default function Admin() {
         </button>
       </div>
       <div className="tabs">
-        {['Registrations', 'Sports & rules', 'Event settings'].map((t) => (
+        {['Registrations', 'Payments', 'Photos', 'Sports & rules', 'Event settings'].map((t) => (
           <button
             key={t}
             aria-pressed={tab === t}
@@ -132,7 +149,11 @@ export default function Admin() {
       </div>
       <Alert message={error} />
       {message && <p className="hint">{message}</p>}
-      {tab === 'Registrations' ? (
+      {tab === 'Payments' ? (
+        <FeeQueue fees={office.fees} refresh={refresh} />
+      ) : tab === 'Photos' ? (
+        <ManagePhotos {...office} sports={c.sports} refresh={refresh} />
+      ) : tab === 'Registrations' ? (
         <>
           <section className="panel stack">
             <div className="between">
@@ -146,6 +167,22 @@ export default function Admin() {
               </button>
             </div>
             <div className="grid">
+              <Select
+                label="Report category"
+                value={category}
+                set={pick}
+                options={{
+                  '': 'All categories',
+                  ...Object.fromEntries(
+                    [
+                      ...new Set([
+                        ...c.sports.flatMap((s) => split(s.divisions)),
+                        ...entries.map((e) => e.division),
+                      ]),
+                    ].map((v) => [v, v]),
+                  ),
+                }}
+              />
               <Select
                 label="Sport for list and PDF"
                 options={{
@@ -163,14 +200,20 @@ export default function Admin() {
               />
             </div>
             <div className="row wrap-row">
-              <Export config={c} entries={filtered} sportId={filter} />
-              <small>Includes every entry for the selected sport, regardless of search.</small>
+              <Export config={c} entries={ready} sportId={filter} category={category} />
+              <small>
+                Reports include {ready.length} confirmed entries for the selected category and
+                sport. Search only filters the list.
+              </small>
             </div>
           </section>
           {!visible.length && <p>No registrations found.</p>}
           {visible.map((e) => (
             <details className="panel" key={e.id}>
               <summary>
+                <span className={'status-label' + (confirmed(e) ? ' paid' : '')}>
+                  {registrationStatus(e)}
+                </span>
                 {e.sport} · {e.division} · {e.team || leader(e).name} · {when(e.created)} IST
               </summary>
               <p>Reference · {e.id}</p>
@@ -178,7 +221,38 @@ export default function Admin() {
                 e={e}
                 teamList={c.sports.some((s) => s.id === e.sportId && usesTeamSheet(s))}
               />
-              <Export config={c} entries={[e]} receipt />
+              {confirmed(e) ? (
+                <Export config={c} entries={[e]} receipt />
+              ) : (
+                !e.cancelled && (
+                  <>
+                    <p>
+                      {e.fees
+                        ?.filter((f) => f.status !== 'approved')
+                        .map((f) => f.name + ' · ' + f.status)
+                        .join(', ')}
+                    </p>
+                    <button
+                      className="danger"
+                      onClick={async () => {
+                        if (
+                          confirm(
+                            'Cancel this unconfirmed registration and release its roster slots?',
+                          )
+                        )
+                          try {
+                            await request('cancelPending', { id: e.id })
+                            await refresh()
+                          } catch (e) {
+                            fail((e as Error).message)
+                          }
+                      }}
+                    >
+                      Cancel unconfirmed registration
+                    </button>
+                  </>
+                )
+              )}
             </details>
           ))}
         </>

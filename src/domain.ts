@@ -81,6 +81,10 @@ export type Draft = {
   reserves: Person[]
 }
 export type Entry = Draft & {
+  access?: string
+  feeKeys?: string[]
+  fees?: StudentFee[]
+  cancelled?: boolean
   id: string
   created: string
   sport: string
@@ -88,6 +92,41 @@ export type Entry = Draft & {
   labels: Values
   notes: string
 }
+export type StudentFee = {
+  id: string
+  name: string
+  code: string
+  status: 'pending' | 'approved' | 'rejected'
+  reason?: string
+}
+export type Payment = StudentFee & {
+  file: string
+  hash: string
+  reference?: string
+  submitted: string
+  reviewed?: string
+  size: number
+  mime: string
+}
+export type Photo = { id: string; sportId: string; caption: string; size: number }
+export const participants = (e: Draft) => [
+  ...(e.leader ? [e.leader] : []),
+  ...e.players,
+  ...e.reserves,
+]
+export const enrollment = (id: string) => id.toUpperCase().replace(/[-/]/g, '')
+export const confirmed = (e: Entry) =>
+  !e.cancelled &&
+  e.fees?.length === participants(e).length &&
+  e.fees.every((f) => f.status === 'approved')
+export const registrationStatus = (e: Entry) =>
+  e.cancelled
+    ? 'Cancelled'
+    : confirmed(e)
+      ? 'Confirmed'
+      : e.fees?.some((f) => f.status === 'rejected')
+        ? 'Receipt rejected'
+        : 'Pending verification'
 export type Catalog = { config: Config; revision: number; counts: Record<string, number> }
 export const split = (s: string) =>
   s
@@ -256,7 +295,7 @@ export function problem(s: Sport, d: Draft) {
   )
     return 'Roster must match ' + size(s) + '.'
   const people = d.leader ? [d.leader, ...roster(d)] : roster(d)
-  if (!unique(people.map((p) => p.id)))
+  if (people.some((p) => !enrollment(p.id)) || !unique(people.map((p) => enrollment(p.id))))
     return 'Each student must have a different enrollment number.'
   const error = fieldError(
     s.fields.filter((f) => f.scope === 'entry'),
