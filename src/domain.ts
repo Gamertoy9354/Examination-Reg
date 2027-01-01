@@ -82,6 +82,8 @@ export type Draft = {
 }
 export type Entry = Draft & {
   version?: number
+  // The change number of the last write, so an open dashboard can ask for newer ones only.
+  seq?: number
   deleted?: boolean
   access?: string
   feeKeys?: string[]
@@ -132,7 +134,12 @@ export const confirmed = (e: Entry) =>
   !e.deleted && !e.cancelled && participants(e).every((p) => exempt(p) || feeOf(e, p))
 export const registrationStatus = (e: Entry) =>
   e.deleted ? 'Deleted' : e.cancelled ? 'Cancelled' : confirmed(e) ? 'Confirmed' : 'Receipt missing'
-export type Catalog = { config: Config; revision: number; counts: Record<string, number> }
+export type Catalog = {
+  config: Config
+  revision: number
+  counts: Record<string, number>
+  changes?: number
+}
 export const split = (s: string) =>
   s
     .split(',')

@@ -138,7 +138,7 @@ async function attach(p: Person, value: unknown, o: Office, files: Files) {
   o.fees.push(fee)
   return fee
 }
-export function view(e: Entry, o: Office, student = false): Entry {
+export function view(e: Entry, o: Pick<Office, 'fees' | 'cancelled'>, student = false): Entry {
   const { feeKeys, access, ...entry } = e
   const people = participants(e)
   const fees: StudentFee[] = (feeKeys || []).flatMap((k, i) => {

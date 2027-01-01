@@ -39,6 +39,7 @@ export type Student = {
   id: string
   name: string
   department: string
+  year: string
   classroom: string
   shirt: string
   phone: string
@@ -152,6 +153,7 @@ export function students(entries: Entry[], c: Config, fees: Map<string, Fee>): S
           id: p.id,
           name: p.name,
           department: '',
+          year: '',
           classroom: '',
           shirt: '',
           phone: '',
@@ -163,6 +165,7 @@ export function students(entries: Entry[], c: Config, fees: Map<string, Fee>): S
       }
       // The newest answer wins and older entries fill in whatever it left out.
       s.department ||= p.extra.branch || ''
+      s.year ||= p.extra.class || ''
       s.classroom ||= [p.extra.class, p.extra.section].filter(Boolean).join(' ')
       s.shirt ||= shirt(p)
       // One entry that needs a receipt is enough to ask for it.

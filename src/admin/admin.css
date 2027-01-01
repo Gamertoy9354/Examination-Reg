@@ -63,7 +63,7 @@ body:has(main.wide) :is(.bar, footer.wrap) {
 }
 .adm-score {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   margin: 18px 0 0;
 }
 .adm-score > div {
@@ -169,6 +169,7 @@ body:has(main.wide) :is(.bar, footer.wrap) {
 .adm-main,
 .adm-rail {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 18px;
   min-width: 0;
 }
@@ -494,6 +495,191 @@ body:has(main.wide) :is(.bar, footer.wrap) {
   align-items: center;
 }
 
+/* Statistics */
+.adm-live::before {
+  content: '';
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-right: 8px;
+  background: #5fd39a;
+}
+.adm-live.lost::before {
+  background: var(--gold);
+}
+.adm-stats {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.adm-stats :is(th, td) {
+  padding: 8px 10px;
+  text-align: right;
+  border-bottom: 1px solid #ebefeb;
+}
+.adm-stats th {
+  font-weight: 650;
+}
+.adm-stats :is(th, td):first-child:not(.start) {
+  text-align: left;
+}
+.adm-stats tr > th:first-child:not(.start) {
+  padding-left: 20px;
+  position: sticky;
+  left: 0;
+  background: white;
+  z-index: 1;
+}
+.adm-stats thead th {
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+.adm-stats.sports thead tr:first-child th:not(:first-child) {
+  border-bottom: 0;
+}
+.adm-stats.sports thead th[scope='colgroup'] {
+  text-align: center;
+  color: var(--green);
+  font-size: 14px;
+}
+.adm-stats .start {
+  border-left: 1px solid #d9e1db;
+}
+.adm-stats .strong {
+  font-weight: 750;
+}
+.adm-stats th small {
+  display: block;
+  font-weight: 450;
+}
+.adm-stats :is(th, td) button {
+  font: inherit;
+  color: inherit;
+  text-align: inherit;
+}
+.adm-stats tbody th button {
+  color: var(--green);
+}
+.adm-stats :is(th, td) button:enabled:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.adm-stats button:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.adm-stats .adm-split {
+  width: 24%;
+  min-width: 130px;
+  padding-right: 20px;
+  text-align: left;
+}
+.adm-stats.sports tr.section th {
+  padding-top: 18px;
+  font-size: 15px;
+  font-weight: 750;
+}
+.adm-stats.sports tr.subtotal > * {
+  background: #fff4ce !important;
+  font-weight: 750;
+  border-color: #ecd99a;
+}
+.adm-stats.sports tfoot tr > * {
+  background: var(--green) !important;
+  color: white;
+  border-color: #ffffff30;
+  font-weight: 750;
+  font-size: 16px;
+  padding-block: 14px;
+}
+.adm-stats.sports :is(.subtotal, tfoot) .adm-split {
+  font-size: 13px;
+  font-weight: 600;
+}
+.adm-stats.sports tbody + tfoot tr > * {
+  border-top: 14px solid white;
+  background-clip: padding-box !important;
+}
+.adm-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  margin-right: 6px;
+}
+.adm-zero {
+  color: #76857d;
+  font-weight: 450;
+}
+.adm-changed {
+  border-radius: 5px;
+  animation: adm-changed 4s ease-out;
+}
+@keyframes adm-changed {
+  0%,
+  40% {
+    background: #ffd75e;
+    color: #132d25;
+    box-shadow: 0 0 0 4px #ffd75e;
+  }
+}
+.adm-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 18px;
+  align-items: start;
+}
+.adm-pair .adm-stats .adm-split {
+  display: none;
+}
+.adm-pair .adm-stats .strong,
+.adm-pair .adm-stats thead th:nth-last-child(2) {
+  padding-right: 20px;
+}
+.adm-feed {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+.adm-feed li {
+  padding: 10px 0;
+  border-bottom: 1px solid #ebefeb;
+  overflow-wrap: anywhere;
+}
+.adm-feed li:last-child {
+  border: 0;
+  padding-bottom: 0;
+}
+.adm-feed button {
+  color: var(--green);
+  font-weight: 650;
+  text-align: left;
+}
+.adm-feed button:hover {
+  text-decoration: underline;
+}
+.adm-feed p {
+  font-size: 14px;
+}
+.adm-fees {
+  margin: 10px 0 0;
+  font-size: 14px;
+}
+.adm-fees > div {
+  display: flex;
+  justify-content: space-between;
+  padding: 7px 0;
+}
+.adm-fees dd {
+  margin: 0;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
 /* Registration details */
 .adm-drawer {
   position: fixed;
@@ -720,6 +906,19 @@ body:has(main.wide) :is(.bar, footer.wrap) {
   .adm-card {
     padding: 16px;
   }
+  .adm .adm-stats :is(th, td) {
+    padding-inline: 7px;
+  }
+  .adm .adm-stats tr > th:first-child:not(.start) {
+    padding-left: 0;
+    max-width: 128px;
+  }
+  .adm .adm-stats.sports :is(.subtotal, tfoot tr) > th:first-child:not(.start) {
+    padding-left: 8px;
+  }
+  .adm-stats .adm-split {
+    display: none;
+  }
   .adm-switch {
     width: 100%;
   }
@@ -786,6 +985,9 @@ body:has(main.wide) :is(.bar, footer.wrap) {
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .adm-changed {
+    animation-timing-function: steps(1, end);
+  }
   .adm-drawer[open] {
     animation: none;
   }

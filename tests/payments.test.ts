@@ -249,6 +249,31 @@ test('identity-bound receipts immediately confirm rosters and photo access is is
   // A receipt that is already linked stays linked if the student later becomes exempt.
   await change('Pharmacy', 2, null)
   assert.equal((await manifest(pharmacist.id)).length, 1)
+  // An open dashboard receives only what changed after the number it already has.
+  const live = async (since: unknown, status = 200) =>
+    (await call('live', { since }, admin, status)).json()
+  const { changes } = await (await call('admin', {}, admin)).json()
+  assert.ok(changes > 0)
+  assert.deepEqual(await live(changes), { changes })
+  for (const bad of [-1, 1.5, '1', undefined, 2 ** 31]) await live(bad, 400)
+  await call('live', { since: 0 }, '', 401)
+  const edited = await live(changes - 1)
+  assert.deepEqual(
+    edited.entries.map((e: { id: string }) => e.id),
+    [pharmacist.id],
+  )
+  assert.equal(edited.changes, changes)
+  assert.deepEqual(
+    edited.fees.map((f: { id: string }) => f.id),
+    ['EX1'],
+  )
+  assert.ok(confirmed(edited.entries[0]))
+  const everything = await live(0)
+  const listed = await (await call('page', { before: '' }, admin)).json()
+  const byId = (list: { id: string }[]) => [...list].sort((a, b) => a.id.localeCompare(b.id))
+  assert.deepEqual(byId(everything.entries), byId(listed.entries))
+  for (const secret of ['feeKeys', '"access"', '"hash"', 'signingKey', code])
+    assert.ok(!JSON.stringify(everything).includes(secret), secret)
   // Only the exempt players on a mixed roster may leave their receipt out.
   const mixed = {
     ...cricket,

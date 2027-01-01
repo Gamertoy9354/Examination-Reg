@@ -345,15 +345,30 @@ export function handler(db: Store, secret: string, local = false) {
       const [time, sig] = (
         /(?:^|;\s*)sw_admin=([^;]+)/.exec(req.headers.cookie || '')?.[1] || ''
       ).split('.')
+      const { signingKey, changes } = await db.pulse()
       assert(
-        secret &&
-          Number(time) > Date.now() &&
-          sig &&
-          equal(sig, mac('admin:' + (await db.office()).signingKey + time)),
+        secret && Number(time) > Date.now() && sig && equal(sig, mac('admin:' + signingKey + time)),
         'Please sign in to the admin area.',
         401,
       )
       if (b.action === 'admin') return send(await db.read())
+      if (b.action === 'live') {
+        const since = b.since
+        assert(
+          typeof since === 'number' && Number.isInteger(since) && since >= 0 && since < 2 ** 31,
+          'Refresh the dashboard.',
+        )
+        if (since === changes) return send({ changes })
+        const { state, entries, office } = await db.changed(since)
+        const more = entries.length === pageSize
+        return send({
+          changes: (more ? entries.at(-1)?.seq : state.changes) || 0,
+          more,
+          state,
+          entries: entries.map((e) => view(displayedEntry(e), office)),
+          fees: office.fees.map(({ code, hash, ...f }) => f),
+        })
+      }
       if (b.action === 'editEntry') return await submit(true)
       if (b.action === 'deleteEntry' || b.action === 'restoreEntry') {
         const deleting = b.action === 'deleteEntry'

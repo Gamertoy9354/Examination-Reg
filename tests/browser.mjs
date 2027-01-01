@@ -313,6 +313,8 @@ try {
   await page.getByRole('link', { name: 'Admin' }).click()
   await label('Admin password').fill(process.env.ADMIN_PASSWORD)
   await click('Sign in')
+  await page.locator('.adm-stats.sports').waitFor()
+  await click('Registrations')
   const filters = page.locator('.adm-filters')
   const shown = page.locator('.adm-list-head [role=status]')
   const row = (hasText) => page.locator('.adm-entries tbody tr').filter({ hasText })

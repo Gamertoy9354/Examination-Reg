@@ -64,6 +64,23 @@ export function localStore(dir = join(homedir(), '.kaushalya-dev')): Store {
         .sort((a, b) => (a.id < b.id ? 1 : -1))
         .slice(0, pageSize)
     },
+    async pulse() {
+      const { state, office } = read()
+      return { signingKey: office.signingKey, changes: state.changes || 0 }
+    },
+    async changed(since) {
+      const { state, entries: all, office } = read()
+      const entries = all
+        .filter((e) => (e.seq || 0) > since)
+        .sort((a, b) => a.seq! - b.seq!)
+        .slice(0, pageSize)
+      const keys = new Set(entries.flatMap((e) => e.feeKeys || []))
+      return {
+        state,
+        entries,
+        office: { ...office, fees: office.fees.filter((f) => keys.has(f.code)) },
+      }
+    },
     write(fn) {
       const next = queue.then(async () => {
         const file = read()

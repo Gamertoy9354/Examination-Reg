@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Copy, LogOut, Pencil, Plus, RefreshCw, ShieldCheck } from 'lucide-react'
 import { Alert, Art, Back, Input, RequestError, request } from '../common'
-import { size, type Catalog, type Entry, type Sport } from '../domain'
+import { participants, size, type Catalog, type Entry, type Sport } from '../domain'
 import { makeSport } from '../defaults'
 import { Editor } from '../Editor'
 import { ManagePhotos } from '../Photos'
@@ -9,6 +9,7 @@ import { Registration } from '../Registration'
 import { Detail } from './Detail'
 import { Payments, ReceiptViewer, type Viewing } from './Receipts'
 import { Registrations, useFiltered } from './Registrations'
+import { Statistics } from './Statistics'
 import {
   active,
   dayOf,
@@ -19,13 +20,23 @@ import {
   students,
   title,
   today,
+  type Fee,
   type Filters,
   type Office,
 } from './data'
 import './admin.css'
 
 const empty: Office = { fees: [], photos: [], accounts: [] }
-const tabs = ['Registrations', 'Payments', 'Photos', 'Sports & rules', 'Event settings']
+const tabs = [
+  'Statistics',
+  'Registrations',
+  'Payments',
+  'Photos',
+  'Sports & rules',
+  'Event settings',
+]
+const interval = 5000
+type Live = { changes: number; more?: boolean; state?: Catalog; entries: Entry[]; fees: Fee[] }
 const clock = () =>
   new Date().toLocaleTimeString('en-IN', { timeStyle: 'short', timeZone: 'Asia/Kolkata' })
 
@@ -37,7 +48,10 @@ export default function Dashboard() {
     [error, fail] = useState(''),
     [busy, working] = useState(true),
     [message, note] = useState(''),
-    [updated, stamp] = useState('')
+    [updated, stamp] = useState(''),
+    [offline, lose] = useState(false)
+  // Checked with every update so that “today” moves on at midnight.
+  const [, date] = useState(today)
   const [tab, choose] = useState(tabs[0]),
     [edit, open] = useState<Sport | 'settings'>(),
     [editing, editEntry] = useState<Entry>(),
@@ -46,7 +60,7 @@ export default function Dashboard() {
     [detail, show] = useState(''),
     [viewing, view] = useState<Viewing>()
   const latest = useRef(0)
-  const loaded = useRef(0)
+  const seen = useRef(0)
 
   function signOut(reason = '') {
     latest.current++
@@ -58,6 +72,7 @@ export default function Dashboard() {
     view(undefined)
     link('')
     note('')
+    lose(false)
     fail(reason)
   }
   // Keep what is on screen when a request fails, unless the session has ended.
@@ -90,7 +105,9 @@ export default function Dashboard() {
       setOffice(files)
       set(all)
       stamp(clock())
-      loaded.current = Date.now()
+      // Anything saved while the pages were loading is newer than this and arrives next.
+      seen.current = data.changes || 0
+      lose(false)
     } catch (e) {
       if (turn !== latest.current) return
       // On arrival an expired session simply shows the sign in form.
@@ -102,15 +119,64 @@ export default function Dashboard() {
   useEffect(() => {
     refresh()
   }, [])
-  // Pick up new registrations when the organizer returns to this tab.
+  // Fetch only what changed since the last check and merge it into the lists.
+  async function pull(stopped: () => boolean) {
+    const turn = latest.current
+    const stale = () => stopped() || turn !== latest.current
+    try {
+      let more: boolean | undefined
+      do {
+        const next = await request<Live>('live', { since: seen.current })
+        if (stale()) return
+        if (next.state) {
+          const changed = new Map(next.entries.map((e) => [e.id, e]))
+          const files = new Set(next.fees.map((f) => f.file))
+          update(next.state)
+          setOffice((o) => ({
+            ...o,
+            fees: [...o.fees.filter((f) => !files.has(f.file)), ...next.fees],
+          }))
+          set((old) => {
+            const merged = old.map((e) => changed.get(e.id) || e)
+            const known = new Set(old.map((e) => e.id))
+            return [...next.entries.filter((e) => !known.has(e.id)), ...merged]
+          })
+          stamp(clock())
+        }
+        seen.current = next.changes
+        more = next.more
+      } while (more)
+      date(today())
+      lose(false)
+    } catch (e) {
+      if (stale()) return
+      if (e instanceof RequestError && e.status === 401)
+        signOut('Your session has ended. Sign in again to continue.')
+      else lose(true)
+    }
+  }
+  // Pause while a form is open, so saving it still detects changes made by someone else.
   const idle = !!state && !edit && !editing && !busy
   useEffect(() => {
     if (!idle) return
-    const check = () => {
-      if (!document.hidden && Date.now() - loaded.current > 60000) refresh()
+    let stop = false
+    let running = false
+    let timer: ReturnType<typeof setTimeout>
+    async function check() {
+      if (running) return
+      clearTimeout(timer)
+      running = true
+      if (!document.hidden) await pull(() => stop)
+      running = false
+      if (!stop) timer = setTimeout(check, interval)
     }
+    timer = setTimeout(check, interval)
     document.addEventListener('visibilitychange', check)
-    return () => document.removeEventListener('visibilitychange', check)
+    return () => {
+      stop = true
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', check)
+    }
   }, [idle])
 
   const filtered = useFiltered(entries, filters)
@@ -219,8 +285,9 @@ export default function Dashboard() {
   const current = entries.find((e) => e.id === detail)
   const missing = live.filter(needsReceipt).length
   const score = [
-    ['Entries', live.length],
+    ['Participants', live.reduce((n, e) => n + participants(e).length, 0)],
     ['Students', people.size],
+    ['Entries', live.length],
     ['Teams', live.filter((e) => !solo(e)).length],
     ['Entries today', live.filter((e) => dayOf(e) === today()).length],
     ['Missing receipts', missing],
@@ -231,7 +298,13 @@ export default function Dashboard() {
         <div className="adm-board-top">
           <div>
             <h2>Event admin</h2>
-            <p>{busy ? 'Updating…' : 'Updated ' + updated + ' IST'}</p>
+            <p className={'adm-live' + (offline ? ' lost' : '')}>
+              {busy
+                ? 'Updating…'
+                : offline
+                  ? 'Connection lost. Retrying. Figures are from ' + updated + ' IST'
+                  : 'Live. Last change received ' + updated + ' IST'}
+            </p>
           </div>
           <button className="secondary" disabled={busy} onClick={() => (clear(), refresh())}>
             <RefreshCw size={16} /> {busy ? 'Loading…' : 'Refresh'}
@@ -260,11 +333,11 @@ export default function Dashboard() {
                     aria-label={'Show ' + n + ' entries with missing receipts'}
                     onClick={() => {
                       clear()
-                      choose(tabs[0])
+                      choose('Registrations')
                       filter({ ...noFilters, missing: true })
                     }}
                   >
-                    {n}
+                    {n.toLocaleString('en-IN')}
                   </button>
                 ) : (
                   n.toLocaleString('en-IN')
@@ -318,7 +391,23 @@ export default function Dashboard() {
           </button>
         </div>
       )}
-      {tab === 'Registrations' ? (
+      {tab === 'Statistics' ? (
+        <Statistics
+          config={c}
+          entries={live}
+          students={people}
+          find={(f) => {
+            clear()
+            filter({ ...noFilters, ...f })
+            choose('Registrations')
+            window.scrollTo(0, 0)
+          }}
+          open={(e) => {
+            fail('')
+            show(e.id)
+          }}
+        />
+      ) : tab === 'Registrations' ? (
         <Registrations
           config={c}
           entries={entries}

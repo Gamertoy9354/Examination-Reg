@@ -16,6 +16,8 @@ export type State = {
   revision: number
   counts: Record<string, number>
   formVersion?: number
+  // Rises by one with every saved registration, edit, deletion or rule change.
+  changes?: number
 }
 export type Office = {
   signingKey: string
@@ -43,6 +45,14 @@ export interface Store {
   file(id: string, kind: 'photo' | 'receipt'): Promise<{ bytes: Buffer; mime: string } | undefined>
   read(): Promise<State>
   page(before: string): Promise<Entry[]>
+  // Small enough to ask for every few seconds, unlike the payment records in office().
+  pulse(): Promise<{ signingKey: string; changes: number }>
+  // Entries written after a change number, oldest change first, with only their own payments.
+  changed(since: number): Promise<{
+    state: State
+    entries: Entry[]
+    office: Pick<Office, 'fees' | 'cancelled'>
+  }>
   write(
     fn: (
       state: State,
@@ -287,6 +297,35 @@ export function database(url: string): Store {
         ).map((r) => r.data),
       )
     },
+    async pulse() {
+      await setup()
+      return read(
+        async (sql) =>
+          (
+            await sql<{ signingKey: string; changes: number }[]>`
+              select o.data->>'signingKey' as "signingKey", coalesce((s.data->>'changes')::int,0) as changes
+              from sports_week.office o, sports_week.settings s where o.id=1 and s.id=1`
+          )[0],
+      )
+    },
+    async changed(since) {
+      await setup()
+      return read(async (sql) => {
+        // Read the change number first. Anything saved after it is simply sent again next time.
+        const [{ data: state }] = await sql`select data from sports_week.settings where id=1`
+        const entries: Entry[] = (
+          await sql`select data from sports_week.registrations where (data->>'seq')::int > ${since}
+            order by (data->>'seq')::int limit ${pageSize}`
+        ).map((r) => r.data)
+        const keys = entries.flatMap((e) => e.feeKeys || []).filter(Boolean)
+        const [office] = await sql<Pick<Office, 'fees' | 'cancelled'>[]>`
+          select data->'cancelled' as cancelled, (
+            select coalesce(jsonb_agg(f),'[]') from jsonb_array_elements(data->'fees') f
+            where f->>'code' = any(${keys}::text[])
+          ) as fees from sports_week.office where id=1`
+        return { state, entries, office }
+      })
+    },
     async write(fn) {
       await setup()
       await writing((sql) =>
@@ -333,6 +372,7 @@ export function database(url: string): Store {
               (await tx`select data from sports_week.registrations where id=${id} for update`)[0]
                 ?.data,
           )
+          update(state, result)
           if (JSON.stringify(office) !== old)
             await tx`update sports_week.office set data=${JSON.stringify(office)}::text::jsonb where id=1`
           if (result.entry) {
@@ -343,7 +383,6 @@ export function database(url: string): Store {
             const e = result.replace
             await tx`update sports_week.registrations set students=${students(e)}::text[], data=${JSON.stringify(e)}::text::jsonb where id=${e.id}`
           }
-          update(state, result)
           if (result.config || result.entry || result.replace || old !== JSON.stringify(office))
             await tx`update sports_week.settings set data=${JSON.stringify(state)}::text::jsonb where id=1`
         }),
@@ -353,7 +392,12 @@ export function database(url: string): Store {
 }
 export class StorageFull extends Error {}
 export const students = (e: Entry) => [...e.players, ...e.reserves].map((p) => enrollment(p.id))
-export function update(s: State, { config, entry }: { entry?: Entry; config?: Config }) {
+export function update(
+  s: State,
+  { config, entry, replace }: { entry?: Entry; config?: Config; replace?: Entry },
+) {
+  if (config || entry || replace) s.changes = (s.changes || 0) + 1
+  for (const e of [entry, replace]) if (e) e.seq = s.changes
   if (config) {
     s.config = config
     s.revision++

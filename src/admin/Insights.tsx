@@ -1,10 +1,46 @@
 import { useMemo } from 'react'
 import type { Config, Entry } from '../domain'
-import { daily, shirtCounts, type Student } from './data'
+import { daily, shirtCounts, today, type Student } from './data'
 
 // Fixed by position in the event's category list, so filtering never changes a category's color.
-const swatch = (i: number) => 'var(--cat-' + (i > 2 ? 'rest' : i) + ')'
-const plural = (n: number, one: string, many = one + 's') => n + ' ' + (n === 1 ? one : many)
+export const swatch = (i: number) => 'var(--cat-' + (i > 2 ? 'rest' : i) + ')'
+export const plural = (n: number, one: string, many = one + 's') =>
+  n.toLocaleString('en-IN') + ' ' + (n === 1 ? one : many)
+
+export function Days({ entries, note }: { entries: Entry[]; note: string }) {
+  const now = today()
+  const days = useMemo(() => daily(entries), [entries, now])
+  const peak = Math.max(1, ...days.map((d) => d.n))
+  const first = days.findIndex((d) => d.n === peak)
+  const recent = days.reduce((n, d) => n + d.n, 0)
+  return (
+    <section className="adm-card">
+      <h3>Last 14 days</h3>
+      <p className="adm-note">
+        {plural(recent, 'entry', 'entries')} {note}
+      </p>
+      <div className="adm-days" role="list">
+        {days.map((d, i) => (
+          <div
+            key={d.key}
+            role="listitem"
+            tabIndex={0}
+            aria-label={d.label + ', ' + plural(d.n, 'entry', 'entries')}
+            data-tip={d.label + ', ' + plural(d.n, 'entry', 'entries')}
+            data-edge={i < 4 ? 'left' : i > 9 ? 'right' : undefined}
+          >
+            {recent > 0 && i === first && <b>{d.n}</b>}
+            <i style={{ height: (d.n / peak) * 74 + 'px' }} />
+          </div>
+        ))}
+      </div>
+      <div className="adm-axis">
+        <span>{days[0].label}</span>
+        <span>Today</span>
+      </div>
+    </section>
+  )
+}
 
 export function Insights({
   config,
@@ -45,10 +81,6 @@ export function Insights({
   const shown = groups
     .map((g, i) => ({ g, i }))
     .filter(({ g }) => scope.some((e) => e.division === g))
-  const days = useMemo(() => daily(selection), [selection])
-  const peak = Math.max(1, ...days.map((d) => d.n))
-  const first = days.findIndex((d) => d.n === peak)
-  const recent = days.reduce((n, d) => n + d.n, 0)
   const sizes = useMemo(() => shirtCounts(people), [people])
   const largest = Math.max(1, ...sizes.map((s) => s.n))
   return (
@@ -91,31 +123,7 @@ export function Insights({
           ))}
         </div>
       </section>
-      <section className="adm-card">
-        <h3>Last 14 days</h3>
-        <p className="adm-note">
-          {plural(recent, 'entry', 'entries')} submitted in this selection.
-        </p>
-        <div className="adm-days" role="list">
-          {days.map((d, i) => (
-            <div
-              key={d.key}
-              role="listitem"
-              tabIndex={0}
-              aria-label={d.label + ', ' + plural(d.n, 'entry', 'entries')}
-              data-tip={d.label + ', ' + plural(d.n, 'entry', 'entries')}
-              data-edge={i < 4 ? 'left' : i > 9 ? 'right' : undefined}
-            >
-              {recent > 0 && i === first && <b>{d.n}</b>}
-              <i style={{ height: (d.n / peak) * 74 + 'px' }} />
-            </div>
-          ))}
-        </div>
-        <div className="adm-axis">
-          <span>{days[0].label}</span>
-          <span>Today</span>
-        </div>
-      </section>
+      <Days entries={selection} note="submitted in this selection." />
       <section className="adm-card">
         <h3>T-shirt sizes</h3>
         <p className="adm-note">
