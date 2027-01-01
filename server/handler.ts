@@ -170,7 +170,11 @@ export function handler(db: Store, secret: string, local = false) {
         const visible = new Set(
           (await db.read()).config.sports.filter((s) => !s.hidden).map((s) => s.id),
         )
-        return send((await db.office()).photos.filter((p) => visible.has(p.sportId)))
+        return send(
+          (await db.office()).photos.filter(
+            (p) => visible.has(p.sportId) && (b.sportId === undefined || p.sportId === b.sportId),
+          ),
+        )
       }
       if (b.action === 'photoLogin') {
         limit('photos', 10)

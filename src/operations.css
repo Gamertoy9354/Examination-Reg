@@ -89,6 +89,111 @@ input[type='file'] {
 .live-photos {
   margin: 36px 0;
 }
+.sport-album {
+  border-radius: 19px;
+  overflow: hidden;
+  background: #0b372a;
+  color: white;
+  margin-bottom: 18px;
+  box-shadow: 0 5px 15px #13332712;
+}
+.sport-cover {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  min-height: clamp(218px, 34vw, 304px);
+  touch-action: pan-y pinch-zoom;
+}
+.sport-enlarge,
+.sport-enlarge img,
+.sport-enlarge::after {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.sport-enlarge img {
+  object-fit: cover;
+}
+.sport-enlarge::after {
+  content: '';
+  background:
+    linear-gradient(0deg, #031d15e8 0%, #031d1577 32%, transparent 72%),
+    linear-gradient(65deg, #031d1566, transparent 62%);
+}
+.sport-enlarge .expand {
+  z-index: 1;
+  background: #081d16a1;
+}
+.sport-enlarge:hover .expand {
+  background: white;
+  color: var(--green);
+}
+.sport-enlarge:focus-visible {
+  outline-offset: -5px;
+  outline-color: var(--gold);
+}
+.sport-title {
+  position: relative;
+  pointer-events: none;
+  padding: 70px clamp(18px, 4vw, 30px) 22px;
+  text-shadow: 0 1px 5px #001c1399;
+  font-size: 15px;
+  font-weight: 600;
+  min-width: 0;
+}
+.sport-title b {
+  color: #ffda70;
+  text-transform: uppercase;
+  letter-spacing: 1.6px;
+  font-size: 12px;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+.sport-title h2 {
+  font-size: clamp(34px, 6vw, 50px);
+  line-height: 1.08;
+  margin: 5px 0 7px;
+}
+.sport-caption {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 10px clamp(14px, 3vw, 24px);
+  min-height: 54px;
+  font-weight: 550;
+  font-size: 15px;
+}
+.sport-caption > svg {
+  color: var(--gold);
+}
+.sport-caption span,
+.sport-album figcaption span {
+  overflow-wrap: anywhere;
+  flex: 1;
+  min-width: 0;
+}
+.sport-caption b {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: #d9ece5;
+}
+@media (max-width: 540px) {
+  .sport-caption {
+    gap: 8px;
+    font-size: 14px;
+  }
+  .sport-caption > svg {
+    display: none;
+  }
+  .sport-caption .photo-controls {
+    gap: 5px;
+  }
+  .sport-caption .photo-controls button {
+    height: 36px;
+    width: 36px;
+  }
+}
 .photo-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));

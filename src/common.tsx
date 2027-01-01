@@ -1,14 +1,35 @@
 import { useState, type ReactNode } from 'react'
 import { Download, ArrowLeft } from 'lucide-react'
 import { usesTeamSheet, type Config, type Entry } from './domain'
+export class RequestError extends Error {
+  constructor(
+    message: string,
+    public status = 0,
+  ) {
+    super(message)
+  }
+}
+export async function send(action: string, data: object = {}) {
+  try {
+    return await fetch('/api/sports', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action, ...data }),
+      signal: AbortSignal.timeout?.(60000),
+    })
+  } catch (e) {
+    throw new RequestError(
+      (e as Error).name === 'TimeoutError'
+        ? 'The server took too long to respond. Please try again.'
+        : 'Could not reach the server. Check your internet connection and try again.',
+    )
+  }
+}
 export async function request<T>(action: string, data: object = {}): Promise<T> {
-  const res = await fetch('/api/sports', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action, ...data }),
-  })
+  const res = await send(action, data)
   const result = await res.json().catch(() => ({ error: 'Server unavailable. Retry shortly.' }))
-  if (!res.ok || result.error) throw new Error(result.error || 'Request failed.')
+  if (!res.ok || result.error)
+    throw new RequestError(result.error || 'Request failed.', res.ok ? 400 : res.status)
   return result
 }
 export function Art({ i }: { i: number }) {
@@ -178,7 +199,7 @@ export function Export({
       else
         await (await import('./report')).download(config, entries, sportId, receipt, mode, category)
     } catch (e) {
-      fail(String(e))
+      fail((e as Error).message || 'Could not prepare this file. Please try again.')
     } finally {
       set(false)
     }

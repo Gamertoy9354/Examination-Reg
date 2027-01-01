@@ -1,7 +1,16 @@
 import pdf from 'pdfmake/build/pdfmake'
 import fonts from 'pdfmake/build/vfs_fonts'
 import type { Content, TDocumentDefinitions, TableCell } from 'pdfmake/interfaces'
-import { leader, roster, when, usesTeamSheet, type Config, type Entry, type Values } from './domain'
+import {
+  enrollment,
+  leader,
+  roster,
+  when,
+  usesTeamSheet,
+  type Config,
+  type Entry,
+  type Values,
+} from './domain'
 pdf.addVirtualFileSystem(fonts)
 const green = '#103E30',
   muted = '#596D65',
@@ -266,7 +275,7 @@ export function documentFor(
             ordered.length +
             (ordered.length === 1 ? ' entry' : ' entries') +
             '     /     ' +
-            new Set(ordered.flatMap((e) => roster(e).map((p) => p.id))).size +
+            new Set(ordered.flatMap((e) => roster(e).map((p) => enrollment(p.id)))).size +
             ' distinct players     /     ' +
             sports.length +
             (sports.length === 1 ? ' sport' : ' sports'),

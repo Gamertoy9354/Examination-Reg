@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ReceiptText, CheckCircle2, Clock3, Copy } from 'lucide-react'
-import { Alert, Back, Export, request } from './common'
+import { Alert, Back, Export, request, send } from './common'
 import {
   confirmed,
   enrollment,
@@ -165,8 +165,16 @@ export function SavedReceipt() {
     </div>
   )
 }
-const stage = async (file: File) =>
-  request<{ upload: string }>('stage', { data: await fileData(file) })
+// Keep uploads for a retry, so correcting one student does not send every receipt again.
+// The server discards unclaimed uploads after two hours.
+const staged = new WeakMap<File, { upload: string; time: number }>()
+async function stage(file: File) {
+  const earlier = staged.get(file)
+  if (earlier && Date.now() - earlier.time < 5400000) return { upload: earlier.upload }
+  const { upload } = await request<{ upload: string }>('stage', { data: await fileData(file) })
+  staged.set(file, { upload, time: Date.now() })
+  return { upload }
+}
 export async function proofsFor(
   d: Draft,
   values: Evidence,
@@ -301,11 +309,7 @@ export function Status({ config, route }: { config: Config; route: string }) {
 }
 
 export async function receiptBlob(f: Pick<Payment, 'file' | 'name'>) {
-  const res = await fetch('/api/sports', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action: 'receipt', file: f.file }),
-  })
+  const res = await send('receipt', { file: f.file })
   if (!res.ok)
     throw Error('Could not download the receipt for ' + f.name + '. Refresh and sign in again.')
   return res.blob()

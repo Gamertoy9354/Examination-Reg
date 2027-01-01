@@ -123,46 +123,110 @@ export function updateCarnivalBrand(state: State) {
   state.revision++
   return true
 }
+class Stalled extends Error {
+  code = 'STALLED'
+}
+// A paused serverless instance loses its sockets without being told, and a query sent on one never
+// settles. Replace connections that have sat idle and put a limit on every operation.
+function connections(connect: () => postgres.Sql, limit: number) {
+  let sql = connect()
+  let active = 0
+  let used = Date.now()
+  function replace() {
+    const old = sql
+    sql = connect()
+    old.end({ timeout: 0 }).catch(() => {})
+  }
+  return async function run<T>(work: (sql: postgres.Sql) => Promise<T>): Promise<T> {
+    if (!active && Date.now() - used > 5000) replace()
+    const current = sql
+    let timer: NodeJS.Timeout | undefined
+    active++
+    try {
+      return await Promise.race([
+        work(current),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Stalled('Database timed out')), limit)
+        }),
+      ])
+    } catch (e) {
+      if (e instanceof Stalled && sql === current) replace()
+      throw e
+    } finally {
+      clearTimeout(timer)
+      active--
+      used = Date.now()
+    }
+  }
+}
+const disconnected = (e: unknown) =>
+  /^(STALLED|CONNECT|ECONN|EPIPE|ETIMEDOUT)/.test(String((e as { code?: string })?.code))
 export function database(url: string): Store {
   const target = new URL(url)
   const supavisor = target.hostname.endsWith('.pooler.supabase.com')
-  const sql = postgres(url, {
-    ssl: supavisor ? poolerTls : undefined,
-    onnotice: () => {},
-    max: 2,
-    // Supavisor can return a different backend for every transaction.
-    prepare: false,
-    idle_timeout: 15,
-    connect_timeout: 10,
-  })
+  const connect = () =>
+    postgres(url, {
+      ssl: supavisor ? poolerTls : undefined,
+      onnotice: () => {},
+      max: 2,
+      // Supavisor can return a different backend for every transaction.
+      prepare: false,
+      idle_timeout: 15,
+      connect_timeout: 10,
+    })
+  // Writes wait for each other's locks, so they must not hold up or time out plain reads.
+  const reading = connections(connect, 7000)
+  const writing = connections(connect, 25000)
+  // Reads are safe to repeat. A write is not, because it may have been saved before the failure.
+  const read = <T>(work: (sql: postgres.Sql) => Promise<T>) =>
+    reading(work).catch((e) => {
+      if (disconnected(e)) return reading(work)
+      throw e
+    })
   let ready: Promise<void> | undefined
+  // Every new instance runs this, so avoid the table locks below once the schema is in place.
+  const current = () =>
+    read(async (sql) => {
+      const [schema] = await sql`
+        select count(*)::int as tables from pg_catalog.pg_class
+        where relnamespace = to_regnamespace('sports_week') and relkind = 'r' and relrowsecurity
+          and relname in ('settings', 'registrations', 'office', 'files')`
+      if (schema.tables !== 4) return false
+      const [row] = await sql`select (coalesce((data->>'formVersion')::int,0) >= ${formVersion}
+          and data#>>'{config,event}' <> 'Kaushalya' and data#>>'{config,title}' <> 'Sports Week 2026'
+          and exists(select 1 from sports_week.office where id=1)) as latest
+        from sports_week.settings where id=1`
+      return !!row?.latest
+    })
   async function init() {
-    await sql.begin(async (sql) => {
-      await sql`select pg_advisory_xact_lock(21043001)`
-      await sql`create schema if not exists sports_week`
-      await sql`create table if not exists sports_week.office(id integer primary key check(id=1),data jsonb not null)`
-      await sql`create table if not exists sports_week.files(id text primary key, kind text not null, mime text not null, bytes bytea not null, created timestamptz not null default now())`
-      await sql`alter table sports_week.office enable row level security`
-      await sql`alter table sports_week.files enable row level security`
-      await sql`insert into sports_week.office values(1,${sql.json(emptyOffice())}) on conflict do nothing`
-      const [existing] = await sql`
+    if (await current()) return
+    await writing((sql) =>
+      sql.begin(async (sql) => {
+        await sql`select pg_advisory_xact_lock(21043001)`
+        await sql`create schema if not exists sports_week`
+        await sql`create table if not exists sports_week.office(id integer primary key check(id=1),data jsonb not null)`
+        await sql`create table if not exists sports_week.files(id text primary key, kind text not null, mime text not null, bytes bytea not null, created timestamptz not null default now())`
+        await sql`alter table sports_week.office enable row level security`
+        await sql`alter table sports_week.files enable row level security`
+        await sql`insert into sports_week.office values(1,${sql.json(emptyOffice())}) on conflict do nothing`
+        const [existing] = await sql`
         select count(*)::int as tables, bool_and(relrowsecurity) as secured
         from pg_catalog.pg_class
         where relnamespace = to_regnamespace('sports_week')
           and relname in ('settings', 'registrations') and relkind = 'r'`
-      if (existing.tables === 2 && existing.secured) {
-        const [row] = await sql`select data from sports_week.settings where id=1
+        if (existing.tables === 2 && existing.secured) {
+          const [row] = await sql`select data from sports_week.settings where id=1
           and (coalesce((data->>'formVersion')::int,0) < ${formVersion} or data#>>'{config,event}'='Kaushalya' or data#>>'{config,title}'='Sports Week 2026') for update`
-        if (row && upgradeForms(row.data))
-          await sql`update sports_week.settings set data=${JSON.stringify(row.data)}::text::jsonb where id=1`
-        return
-      }
-      if (existing.tables !== 0) throw Error('Incomplete or unprotected sports_week schema')
-      // Provision an empty Supabase project once. Never rewrite a live catalog on redeploy.
-      await sql`create table sports_week.settings (
+          if (row && upgradeForms(row.data))
+            await sql`update sports_week.settings set data=${JSON.stringify(row.data)}::text::jsonb where id=1`
+          return
+        }
+        if (existing.tables !== 0) throw Error('Incomplete or unprotected sports_week schema')
+        // Provision an empty Supabase project once. Never rewrite a live catalog on redeploy.
+        await sql`create table sports_week.settings (
         id integer primary key check (id=1), data jsonb not null
       )`
-      await sql`create table sports_week.registrations (
+        await sql`create table sports_week.registrations (
         id text primary key,
         students text[] not null,
         data jsonb not null,
@@ -172,11 +236,12 @@ export function database(url: string): Store {
         team text generated always as (data->>'team') stored,
         captain text generated always as (coalesce(data#>>'{leader,name}',data#>>'{players,0,name}')) stored
       )`
-      await sql`create index roster_students on sports_week.registrations using gin(students)`
-      await sql`alter table sports_week.settings enable row level security`
-      await sql`alter table sports_week.registrations enable row level security`
-      await sql`insert into sports_week.settings values (1,${JSON.stringify(fresh())}::text::jsonb)`
-    })
+        await sql`create index roster_students on sports_week.registrations using gin(students)`
+        await sql`alter table sports_week.settings enable row level security`
+        await sql`alter table sports_week.registrations enable row level security`
+        await sql`insert into sports_week.settings values (1,${JSON.stringify(fresh())}::text::jsonb)`
+      }),
+    )
   }
   const setup = () =>
     (ready ??= init().catch((e) => {
@@ -186,87 +251,103 @@ export function database(url: string): Store {
   return {
     async office() {
       await setup()
-      return (await sql`select data from sports_week.office where id=1`)[0].data
+      return read(
+        async (sql) => (await sql`select data from sports_week.office where id=1`)[0].data,
+      )
     },
     async file(id, kind) {
       await setup()
-      return (
-        await sql<
-          { bytes: Buffer; mime: string }[]
-        >`select mime,bytes from sports_week.files where id=${id} and kind=${kind}`
-      )[0]
+      return read(
+        async (sql) =>
+          (
+            await sql<
+              { bytes: Buffer; mime: string }[]
+            >`select mime,bytes from sports_week.files where id=${id} and kind=${kind}`
+          )[0],
+      )
     },
     async entry(id) {
       await setup()
-      return (await sql`select data from sports_week.registrations where id=${id}`)[0]?.data
+      return read(
+        async (sql) =>
+          (await sql`select data from sports_week.registrations where id=${id}`)[0]?.data,
+      )
     },
     async read() {
       await setup()
-      return (await sql`select data from sports_week.settings where id=1`)[0].data
+      return read(
+        async (sql) => (await sql`select data from sports_week.settings where id=1`)[0].data,
+      )
     },
     async page(before) {
       await setup()
-      return (
-        await sql`select data from sports_week.registrations where ${before}::text='' or id < ${before} order by id desc limit ${pageSize}`
-      ).map((r) => r.data)
+      return read(async (sql) =>
+        (
+          await sql`select data from sports_week.registrations where ${before}::text='' or id < ${before} order by id desc limit ${pageSize}`
+        ).map((r) => r.data),
+      )
     },
     async write(fn) {
       await setup()
-      await sql.begin(async (tx) => {
-        // Serialize the checks with the write, including when multiple serverless instances are running.
-        const state: State = (
-          await tx`select data from sports_week.settings where id=1 for update`
-        )[0].data
-        const office: Office = (
-          await tx`select data from sports_week.office where id=1 for update`
-        )[0].data
-        const old = JSON.stringify(office)
-        const result = await fn(
-          state,
-          async (ids) =>
-            (
-              await tx`select data from sports_week.registrations where students && ${ids}::text[]`
-            ).map((r) => r.data),
-          office,
-          {
-            async put({ id, kind, mime, bytes }) {
-              await tx`delete from sports_week.files where kind='stage' and created < now()-interval '2 hours'`
-              const [quota] =
-                await tx`select coalesce(sum(octet_length(bytes)),0)::int as used,coalesce(sum(octet_length(bytes)) filter(where kind='stage'),0)::int as staged from sports_week.files`
-              if (
-                quota.used + bytes.length > 350000000 ||
-                (kind === 'stage' && quota.staged + bytes.length > 60000000)
-              )
-                throw new StorageFull()
-              await tx`insert into sports_week.files(id,kind,mime,bytes) values(${id},${kind},${mime},${bytes})`
+      await writing((sql) =>
+        sql.begin(async (tx) => {
+          // Release the locks below if this instance disappears halfway through.
+          await tx`select set_config('lock_timeout','15s',true), set_config('idle_in_transaction_session_timeout','20s',true)`
+          // Serialize the checks with the write, including when multiple serverless instances are running.
+          const state: State = (
+            await tx`select data from sports_week.settings where id=1 for update`
+          )[0].data
+          const office: Office = (
+            await tx`select data from sports_week.office where id=1 for update`
+          )[0].data
+          const old = JSON.stringify(office)
+          const result = await fn(
+            state,
+            async (ids) =>
+              (
+                await tx`select data from sports_week.registrations where students && ${ids}::text[]`
+              ).map((r) => r.data),
+            office,
+            {
+              async put({ id, kind, mime, bytes }) {
+                await tx`delete from sports_week.files where kind='stage' and created < now()-interval '2 hours'`
+                const [quota] =
+                  await tx`select coalesce(sum(octet_length(bytes)),0)::int as used,coalesce(sum(octet_length(bytes)) filter(where kind='stage'),0)::int as staged from sports_week.files`
+                if (
+                  quota.used + bytes.length > 350000000 ||
+                  (kind === 'stage' && quota.staged + bytes.length > 60000000)
+                )
+                  throw new StorageFull()
+                await tx`insert into sports_week.files(id,kind,mime,bytes) values(${id},${kind},${mime},${bytes})`
+              },
+              async claim(id) {
+                return (
+                  await tx`update sports_week.files set kind='receipt' where id=${id} and kind='stage' and created>now()-interval '2 hours' returning bytes`
+                )[0]?.bytes
+              },
+              async remove(id) {
+                await tx`delete from sports_week.files where id=${id}`
+              },
             },
-            async claim(id) {
-              return (
-                await tx`update sports_week.files set kind='receipt' where id=${id} and kind='stage' and created>now()-interval '2 hours' returning bytes`
-              )[0]?.bytes
-            },
-            async remove(id) {
-              await tx`delete from sports_week.files where id=${id}`
-            },
-          },
-          async (id) =>
-            (await tx`select data from sports_week.registrations where id=${id} for update`)[0]
-              ?.data,
-        )
-        if (JSON.stringify(office) !== old)
-          await tx`update sports_week.office set data=${JSON.stringify(office)}::text::jsonb where id=1`
-        if (result.entry) {
-          const e = result.entry
-          await tx`insert into sports_week.registrations (id, students, data) values (${e.id},${students(e)}::text[],${JSON.stringify(e)}::text::jsonb)`
-        }
-        if (result.replace) {
-          const e = result.replace
-          await tx`update sports_week.registrations set students=${students(e)}::text[], data=${JSON.stringify(e)}::text::jsonb where id=${e.id}`
-        }
-        update(state, result)
-        if (result.config || result.entry || result.replace || old !== JSON.stringify(office))
-          await tx`update sports_week.settings set data=${JSON.stringify(state)}::text::jsonb where id=1`
-      })
+            async (id) =>
+              (await tx`select data from sports_week.registrations where id=${id} for update`)[0]
+                ?.data,
+          )
+          if (JSON.stringify(office) !== old)
+            await tx`update sports_week.office set data=${JSON.stringify(office)}::text::jsonb where id=1`
+          if (result.entry) {
+            const e = result.entry
+            await tx`insert into sports_week.registrations (id, students, data) values (${e.id},${students(e)}::text[],${JSON.stringify(e)}::text::jsonb)`
+          }
+          if (result.replace) {
+            const e = result.replace
+            await tx`update sports_week.registrations set students=${students(e)}::text[], data=${JSON.stringify(e)}::text::jsonb where id=${e.id}`
+          }
+          update(state, result)
+          if (result.config || result.entry || result.replace || old !== JSON.stringify(office))
+            await tx`update sports_week.settings set data=${JSON.stringify(state)}::text::jsonb where id=1`
+        }),
+      )
     },
   }
 }

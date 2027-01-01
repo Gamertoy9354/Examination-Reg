@@ -443,6 +443,7 @@ try {
   await click('Save changes')
   await page.getByText(/Changes saved/).waitFor()
   await click('Photos')
+  await label('Manage album').selectOption({ label: 'Chess' })
   await click('Create photo login')
   await page.locator('.hint code').waitFor()
   const pw = await page.locator('.hint code').innerText()
@@ -457,7 +458,7 @@ try {
   assert.equal(await label('Year').count(), 0)
   await page.getByText(/All the same/).waitFor()
   await page.getByRole('link', { name: 'Photo contributor sign in' }).click()
-  await label('Assigned sport').selectOption({ label: 'Cricket' })
+  await label('Assigned sport').selectOption({ label: 'Chess' })
   await label('Photo password').fill(pw)
   await click('Sign in to upload')
   await label('Choose photos').setInputFiles({
@@ -467,7 +468,15 @@ try {
   })
   await label('Caption').fill('Opening day')
   await click('Publish photos')
-  await page.getByText(/Published to the Cricket/).waitFor()
+  await page.getByText(/Published to the Chess/).waitFor()
+  await label('Choose photos').setInputFiles({
+    name: 'match.jpg',
+    mimeType: 'image/jpeg',
+    buffer: await sharp('public/highlights/2026/0254.webp').jpeg().toBuffer(),
+  })
+  await label('Caption').fill('A tense opening round')
+  await click('Publish photos')
+  await page.locator('.photo-grid').getByText('A tense opening round').waitFor()
   await click('Sign out')
   await page.getByText('All sports', { exact: true }).click()
   await page.getByText('Opening day').waitFor()
@@ -476,6 +485,37 @@ try {
     .first()
     .evaluate((img) => img.decode())
   await page.locator('.live-photos').screenshot({ path: 'tmp/live-photos.png' })
+  await page.locator('.sport').filter({ hasText: 'Chess' }).click()
+  const album = page.locator('.sport-album')
+  const caption = album.locator('.sport-caption')
+  await caption.getByText('A tense opening round').waitFor()
+  await album.locator('.sport-enlarge img').evaluate((img) => img.decode())
+  await album.screenshot({ path: 'tmp/chess-gallery.png' })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.screenshot({ path: 'tmp/chess-mobile.png' })
+  await label('Full name').fill('Example Student')
+  await click('Next photo')
+  await caption.getByText('Opening day').waitFor()
+  await click('Enlarge photo — Opening day')
+  await page.keyboard.press('ArrowLeft')
+  await page
+    .locator('dialog[open] figcaption')
+    .getByText(/A tense opening round/)
+    .waitFor()
+  await page.keyboard.press('Escape')
+  assert.equal(await label('Full name').inputValue(), 'Example Student')
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390)
+  assert.equal((await post('photos', { sportId: 'sport-0' })).length, 0)
+  const chessPhotos = await post('photos', { sportId: 'sport-5' })
+  assert.equal(chessPhotos.length, 2)
+  for (const { id } of chessPhotos) {
+    await post('removePhoto', { id })
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    if (id === chessPhotos[0].id) await caption.getByText('Opening day').waitFor()
+  }
+  await album.waitFor({ state: 'detached' })
+  await page.locator('.intro').waitFor()
+  assert.equal(await label('Full name').inputValue(), 'Example Student')
   assert.equal(errors.length, 0)
   console.log(
     'PASS: five outdoor rosters, payments, private receipts, category Excel and PDF exports, photo publishing and rules.',

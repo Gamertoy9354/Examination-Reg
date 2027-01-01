@@ -109,10 +109,13 @@ function App() {
   }
   useEffect(() => {
     load()
+    let previous = current()
     function change() {
       go(current())
       window.scrollTo(0, 0)
-      if (current() === 'sports') load()
+      // An admin may have just changed the rules or event details.
+      if (current() === 'sports' || previous === 'admin') load()
+      previous = current()
     }
     window.addEventListener('hashchange', change)
     return () => window.removeEventListener('hashchange', change)

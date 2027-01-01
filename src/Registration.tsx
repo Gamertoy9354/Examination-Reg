@@ -9,6 +9,7 @@ import {
   proofsFor,
   type Evidence,
 } from './Payments'
+import { SportGallery } from './Photos'
 import {
   closed,
   customShirt,
@@ -354,7 +355,7 @@ export function Registration({
                   <button
                     type="button"
                     className="danger"
-                    aria-label={'Remove ' + role + i}
+                    aria-label={'Remove ' + role + ' ' + (i + 1)}
                     onClick={() => patch({ [k]: people.filter((_, j) => i !== j) })}
                   >
                     <Trash2 size={18} />
@@ -422,6 +423,18 @@ export function Registration({
     type('')
     fail('')
   }
+  const intro = (
+    <div className="panel intro">
+      <Art i={s.art} />
+      <div>
+        <small>
+          {s.category} · {divisions.join(' & ')}
+        </small>
+        <h2>{s.name}</h2>
+        <b>{size(s)}</b>
+      </div>
+    </div>
+  )
   return (
     <div className="narrow">
       {edit ? (
@@ -440,16 +453,7 @@ export function Registration({
       ) : (
         <Back />
       )}
-      <div className="panel intro">
-        <Art i={s.art} />
-        <div>
-          <small>
-            {s.category} · {divisions.join(' & ')}
-          </small>
-          <h2>{s.name}</h2>
-          <b>{size(s)}</b>
-        </div>
-      </div>
+      {!edit && step === 0 ? <SportGallery sport={s}>{intro}</SportGallery> : intro}
       {!edit && (
         <div className="hint stack">
           {!solo && (

@@ -137,8 +137,10 @@ async function attach(p: Person, value: unknown, o: Office, files: Files) {
 export function view(e: Entry, o: Office, student = false): Entry {
   const { feeKeys, access, ...entry } = e
   const people = participants(e)
-  const fees: StudentFee[] = (feeKeys || []).map((k, i) => {
-    const f = o.fees.find((f) => f.code === k)!
+  const fees: StudentFee[] = (feeKeys || []).flatMap((k, i) => {
+    const f = o.fees.find((f) => f.code === k)
+    // Without its payment record an entry reads “Receipt missing” instead of breaking the list.
+    if (!f) return []
     return {
       id: f.id,
       // A reused receipt must not reveal the name on it to whoever submitted this roster.

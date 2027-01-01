@@ -1,19 +1,17 @@
-import { useEffect, useState } from 'react'
-import { Camera, Upload } from 'lucide-react'
+import { useEffect, useRef, useState, type ReactNode, type TouchEvent } from 'react'
+import { Camera, ChevronLeft, ChevronRight, Expand, Upload, X } from 'lucide-react'
 import { Alert, Back, Input, request, Select } from './common'
 import { fileData } from './Payments'
-import type { Photo, Sport } from './domain'
+import { size, split, type Photo, type Sport } from './domain'
 
 const image = (p: Photo) => '/api/sports?photo=' + p.id
-export function Gallery({ sports, only }: { sports: Sport[]; only?: string }) {
-  const [photos, set] = useState<Photo[]>([]),
-    [sport, choose] = useState(only || ''),
-    [limit, more] = useState(6)
+function usePhotos(sportId?: string) {
+  const [photos, set] = useState<Photo[]>([])
   useEffect(() => {
     let active = true
     function load() {
       if (!document.hidden)
-        request<Photo[]>('photos')
+        request<Photo[]>('photos', { sportId })
           .then((v) => {
             if (active) set(v)
           })
@@ -27,7 +25,119 @@ export function Gallery({ sports, only }: { sports: Sport[]; only?: string }) {
       clearInterval(timer)
       document.removeEventListener('visibilitychange', load)
     }
-  }, [])
+  }, [sportId])
+  return sportId ? photos.filter((p) => p.sportId === sportId) : photos
+}
+
+export function SportGallery({ sport, children }: { sport: Sport; children: ReactNode }) {
+  const photos = usePhotos(sport.id)
+  const [selected, select] = useState<string>()
+  const dialog = useRef<HTMLDialogElement>(null)
+  const start = useRef<{ x: number; y: number } | null>(null)
+  const index = Math.max(
+    0,
+    photos.findIndex((p) => p.id === selected),
+  )
+  const photo = photos[index]
+  if (!photo) return <>{children}</>
+  const many = photos.length > 1
+  const caption = photo.caption || sport.name + ' highlights'
+  const count = index + 1 + ' / ' + photos.length
+  function step(delta: number) {
+    select(photos[(index + delta + photos.length) % photos.length].id)
+  }
+  const swipe = {
+    onTouchStart(e: TouchEvent) {
+      const t = e.touches[0]
+      start.current = e.touches.length === 1 ? { x: t.clientX, y: t.clientY } : null
+    },
+    onTouchEnd(e: TouchEvent) {
+      if (!start.current) return
+      const dx = e.changedTouches[0].clientX - start.current.x
+      const dy = e.changedTouches[0].clientY - start.current.y
+      start.current = null
+      if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.5) step(dx < 0 ? 1 : -1)
+    },
+  }
+  const controls = many && (
+    <div className="photo-controls">
+      <button aria-label="Previous photo" onClick={() => step(-1)}>
+        <ChevronLeft />
+      </button>
+      <button aria-label="Next photo" onClick={() => step(1)}>
+        <ChevronRight />
+      </button>
+    </div>
+  )
+  return (
+    <section
+      className="sport-album"
+      aria-label={sport.name + ' photos'}
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowRight') step(1)
+        if (e.key === 'ArrowLeft') step(-1)
+      }}
+    >
+      <div className="sport-cover" {...swipe}>
+        <button
+          className="sport-enlarge"
+          aria-label={'Enlarge photo — ' + caption}
+          onClick={() => {
+            select(photo.id)
+            dialog.current?.showModal()
+          }}
+        >
+          <img src={image(photo)} alt={caption} fetchPriority="high" />
+          <span className="expand">
+            <Expand size={18} />
+          </span>
+        </button>
+        <div className="sport-title">
+          <b>
+            {sport.category} · {split(sport.divisions).join(' & ')}
+          </b>
+          <h2>{sport.name}</h2>
+          <span>{size(sport)}</span>
+        </div>
+      </div>
+      <div className="sport-caption">
+        <Camera size={19} />
+        <span aria-live="polite">{caption}</span>
+        {many && <b>{count}</b>}
+        {controls}
+      </div>
+      <dialog
+        className="album"
+        ref={dialog}
+        aria-label={sport.name + ' photo viewer'}
+        onClick={(e) => {
+          if (e.target === e.currentTarget) dialog.current?.close()
+        }}
+      >
+        <div className="album-head">
+          <h2>{sport.name}</h2>
+          <button aria-label="Close gallery" onClick={() => dialog.current?.close()}>
+            <X />
+          </button>
+        </div>
+        <figure {...swipe}>
+          <img src={image(photo)} alt={caption} />
+          <figcaption>
+            <span aria-live="polite">
+              <b>{count}</b>
+              {caption}
+            </span>
+            {controls}
+          </figcaption>
+        </figure>
+      </dialog>
+    </section>
+  )
+}
+export function Gallery({ sports, only }: { sports: Sport[]; only?: string }) {
+  const photos = usePhotos(only)
+  const [sport, choose] = useState(only || ''),
+    [limit, more] = useState(6)
   const list = photos.filter((p) => !sport || p.sportId === sport)
   if (!photos.length || (only && !list.length)) return null
   return (
@@ -135,8 +245,9 @@ export function PhotoLogin({ sports }: { sports: Sport[] }) {
               work(true)
               fail('')
               note('')
+              let done = 0
+              const files = data.getAll('files') as File[]
               try {
-                const files = data.getAll('files') as File[]
                 for (const [index, file] of files.entries()) {
                   note('Uploading ' + (index + 1) + ' of ' + files.length + '…')
                   await request('uploadPhoto', {
@@ -144,11 +255,23 @@ export function PhotoLogin({ sports }: { sports: Sport[] }) {
                     data: await fileData(file, true),
                     caption: data.get('caption'),
                   })
+                  done++
                 }
                 form.reset()
                 note('Published to the ' + name + ' gallery.')
               } catch (e) {
-                fail((e as Error).message)
+                // Clear the selection so a retry cannot publish the finished photos twice.
+                if (done) form.reset()
+                fail(
+                  (e as Error).message +
+                    (done
+                      ? ' The first ' +
+                        done +
+                        ' of ' +
+                        files.length +
+                        ' photos were published. Choose the rest again.'
+                      : ''),
+                )
                 note('')
               } finally {
                 work(false)
@@ -175,7 +298,7 @@ export function PhotoLogin({ sports }: { sports: Sport[] }) {
             </div>
             <p>
               Upload only event photos you have permission to publish. These appear publicly on the
-              homepage.
+              homepage and the <a href={'#register/' + session}>{name} registration page</a>.
             </p>
             <label>
               Choose photos
